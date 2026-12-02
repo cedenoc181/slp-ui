@@ -43,6 +43,19 @@ function fmtEdge(v) {
   return `${pts >= 0 ? '+' : '−'}${Math.abs(pts).toFixed(1)} pts`;
 }
 
+// Board style chip: "Balanced · +110 to -130", "Favorites · -150 to -250".
+const signedOdds = (n) => (n == null ? '' : n > 0 ? `+${n}` : String(n));
+function bandRange(band) {
+  return band ? `${signedOdds(band.maxOdds)} to ${signedOdds(band.minOdds)}` : '';
+}
+
+function StyleChip({ board }) {
+  if (!board?.style) return null;
+  const band = board.styleBand;
+  const label = band?.label || board.style.charAt(0).toUpperCase() + board.style.slice(1);
+  return <span className={`cbpc-style-chip ${board.style}`}>{label}{band ? ` · ${bandRange(band)}` : ''}</span>;
+}
+
 // consensus.level: strong = green, lean = amber.
 const CONSENSUS_CLS = { strong: 'strong', lean: 'lean' };
 
@@ -119,6 +132,10 @@ function PickCard({ play, onOpen, reason }) {
   const consensusCls = CONSENSUS_CLS[play.consensus?.level] || 'pass';
   const time = firstPitchLabel(play);
   const hasMarket = play.odds != null;
+  // bandOdds: the odds the board's band was judged on, Kalshi's tradable price
+  // or (bandSource "model") the model's fair price. Older boards don't have it.
+  const shownOdds = play.bandOdds ?? play.odds;
+  const oddsSource = play.bandOdds != null ? (play.bandSource === 'model' ? 'Model odds' : 'Kalshi') : (hasMarket ? 'Kalshi' : null);
   return (
     <div className={`sd-bp-card cbpc-card ${consensusCls}`}>
       <div className="sd-bp-card-top">
@@ -147,21 +164,20 @@ function PickCard({ play, onOpen, reason }) {
           <span>Model</span>
           <strong>{play.modelProb != null ? `${toPct(play.modelProb)}%` : '—'}</strong>
         </div>
-        {hasMarket ? (
-          <>
-            <div className="sd-bp-stat">
-              <span>Odds</span>
-              <strong className={play.odds > 0 ? 'pos' : 'neg'}>{fmtOdds(play.odds)}</strong>
-            </div>
-            {play.breakEven != null && (
-              <div className="sd-bp-stat">
-                <span>Break-even</span>
-                <strong>{toPct(play.breakEven)}%</strong>
-              </div>
-            )}
-          </>
+        {shownOdds != null ? (
+          <div className="sd-bp-stat">
+            <span>Odds</span>
+            <strong className={shownOdds > 0 ? 'pos' : 'neg'}>{fmtOdds(shownOdds)}</strong>
+            {oddsSource && <small className="cbpc-odds-src">{oddsSource}</small>}
+          </div>
         ) : (
           <div className="sd-bp-stat"><span>Market</span><strong className="cbpc-nomarket">No Kalshi market</strong></div>
+        )}
+        {hasMarket && play.breakEven != null && (
+          <div className="sd-bp-stat">
+            <span>Break-even</span>
+            <strong>{toPct(play.breakEven)}%</strong>
+          </div>
         )}
         <div className="sd-bp-stat">
           <span>Edge</span>
@@ -400,6 +416,10 @@ export function CbpcBoard() {
         </div>
       ) : (
         <>
+          <div className="sd-board-head cbpc-board-head">
+            <span className="sd-board-title">Today's board</span>
+            <StyleChip board={board} />
+          </div>
           {board.warRoom === 'unavailable' && <div className="cbpc-note">War Room offline: deterministic picks</div>}
           {picks.length > 0 ? (
             <div className="sd-bp-grid cbpc-grid">
@@ -408,7 +428,9 @@ export function CbpcBoard() {
           ) : (
             <div className="sd-empty">
               <span className="sd-empty-icon">🗓️</span>
-              <p>{board.warRoom === 'answered' ? 'No edge today: the War Room passed on every game.' : 'No picks on this board.'}</p>
+              <p>{board.style === 'favorites'
+                ? `No games reached favorites odds today${board.styleBand ? ` (${bandRange(board.styleBand)})` : ''}`
+                : board.warRoom === 'answered' ? 'No edge today: the War Room passed on every game.' : 'No picks on this board.'}</p>
             </div>
           )}
           {board.builtAt && (

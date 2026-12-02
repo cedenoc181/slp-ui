@@ -89,3 +89,12 @@
 }
 .sd-league-btn:hover { color: #fff; }
 .sd-league-btn.active { color: #062a30; background: #67e8f9; }
+
+/* Board style chip (Balanced / Favorites band) and the odds source label. */
+.cbpc-board-head { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.cbpc-style-chip {
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; padding: 0.15rem 0.55rem; border-radius: 999px;
+  color: #67e8f9; background: rgba(103, 232, 249, 0.1); border: 1px solid rgba(103, 232, 249, 0.35);
+}
+.cbpc-style-chip.favorites { color: #fbbf24; background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.35); }
+.cbpc-odds-src { display: block; font-size: 0.6rem; font-weight: 500; color: rgba(255, 255, 255, 0.45); margin-top: 0.1rem; }
