@@ -1,42 +1,11 @@
-/* Pitcher Prop Trends (/predictions/pitchers/:playerId/trends). Phone first. */
+/* Pitcher Prop Trends: the Trends tab of a prop in the Pitcher Props modal. */
 
-.pt-page { max-width: 960px; }
+.pt-embed { padding: 0.9rem 0.9rem 0.5rem; }
 .pt-muted { color: rgba(255, 255, 255, 0.45); }
-.pt-back { display: inline-block; margin-bottom: 1rem; font-size: 0.78rem; font-weight: 600; color: #67e8f9; text-decoration: none; }
-.pt-back:hover { text-decoration: underline; }
 
-.pt-loading { display: flex; align-items: center; gap: 0.6rem; padding: 3rem 0; justify-content: center; color: rgba(255, 255, 255, 0.6); }
-.pt-error { padding: 1rem; border-radius: 10px; background: rgba(248, 113, 113, 0.1); color: #fca5a5; margin-bottom: 1rem; }
+.pt-loading { display: flex; align-items: center; gap: 0.6rem; padding: 2rem 0; justify-content: center; color: rgba(255, 255, 255, 0.6); }
+.pt-error { margin: 0.9rem; padding: 1rem; border-radius: 10px; background: rgba(248, 113, 113, 0.1); color: #fca5a5; }
 .pt-empty { padding: 2rem 1rem; text-align: center; font-size: 0.85rem; color: rgba(255, 255, 255, 0.5); }
-
-/* ── Header ──────────────────────────────────────────────────────────────── */
-.pt-head { display: flex; align-items: center; gap: 0.9rem; margin-bottom: 1.25rem; }
-.pt-headshot {
-  width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1);
-}
-.pt-head-info { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
-.pt-eyebrow { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #67e8f9; }
-.pt-name { margin: 0; font-size: 1.5rem; font-weight: 800; color: #fff; line-height: 1.15; }
-.pt-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; font-size: 0.82rem; }
-.pt-team-logo { width: 20px; height: 20px; }
-.pt-team { font-weight: 800; color: #fff; }
-.pt-next { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; }
-.pt-next-opp { font-weight: 700; color: rgba(255, 255, 255, 0.85); }
-
-/* ── Prop tabs ───────────────────────────────────────────────────────────── */
-.pt-tabs {
-  display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 1rem;
-}
-.pt-tabs::-webkit-scrollbar { display: none; }
-.pt-tab {
-  flex-shrink: 0; font: inherit; font-size: 0.82rem; font-weight: 700; white-space: nowrap;
-  color: rgba(255, 255, 255, 0.55); background: none; border: 0; border-bottom: 2px solid transparent;
-  padding: 0.6rem 0.85rem; cursor: pointer;
-}
-.pt-tab:hover { color: #fff; }
-.pt-tab.active { color: #fff; border-bottom-color: #67e8f9; }
 
 /* ── Line chip ───────────────────────────────────────────────────────────── */
 .pt-line { display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; margin-bottom: 1rem; }
@@ -107,7 +76,7 @@
 .pt-tip strong { color: #fff; }
 
 /* ── Summary strip ───────────────────────────────────────────────────────── */
-.pt-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; margin-bottom: 1rem; }
+.pt-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; margin-bottom: 1rem; }
 .pt-strip-cell {
   display: flex; flex-direction: column; gap: 0.15rem; min-width: 0;
   background: var(--slt-surface, #11161f); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 8px; padding: 0.45rem 0.55rem;
@@ -117,8 +86,3 @@
 
 .pt-foot { font-size: 0.68rem; margin-top: 0.5rem; }
 
-@media (max-width: 640px) {
-  .pt-strip { grid-template-columns: repeat(3, 1fr); }
-  .pt-name { font-size: 1.25rem; }
-  .pt-headshot { width: 52px; height: 52px; }
-}

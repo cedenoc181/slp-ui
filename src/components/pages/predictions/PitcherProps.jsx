@@ -9,6 +9,7 @@ import { WarRoom, BestPropsBoard } from './ScoutWarRoom';
 import playerStatsService from '../../../data/services/playerStatsServices';
 import api from '../../../data/services/apiService';
 import PredictionsNav from './PredictionsNav';
+import PitcherTrendsPanel from './PitcherTrendsPanel';
 import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/pitcher-props.css';
 import '../../../styles/stats-page-styling/scout-ai.css';
@@ -102,6 +103,9 @@ const DFS_META = {
   'DraftKings Pick6': { abbr: 'DK6', color: '#62a800', bg: 'rgba(98,168,0,0.15)',    logo: 'https://logo.clearbit.com/draftkings.com' },
   'Betr Picks':       { abbr: 'BTR', color: '#fbbf24', bg: 'rgba(251,191,36,0.15)',  logo: 'https://logo.clearbit.com/betr.com' },
 };
+
+// Prop key → the trends API's stat (pitcher.id is our players.id).
+const TREND_STAT = { strikeouts: 'strikeouts', outs: 'outs', hits: 'hits_allowed', earnedRuns: 'earned_runs' };
 
 const PROP_ACCENTS = {
   strikeouts: 'green',
@@ -744,13 +748,6 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
     );
     window.scrollTo(0, 0);
   };
-  // pitcher.id is our players.id (what the trends route takes).
-  const goToTrends = () => {
-    if (pitcher.id == null) return;
-    onClose();
-    navigate(`/predictions/pitchers/${pitcher.id}/trends`);
-    window.scrollTo(0, 0);
-  };
   const goToTeam = () => {
     const urlName = TEAM_METADATA[pitcher.teamAbbr]?.urlName;
     if (!urlName) return;
@@ -816,11 +813,15 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
                 {selectedProp.dfs.length > 0 && (
                   <button className={oddsView === 'dfs'      ? 'active' : ''} onClick={() => setOddsView('dfs')}>DFS</button>
                 )}
+                {pitcher.id != null && TREND_STAT[selectedProp.key] && (
+                  <button className={oddsView === 'trends'   ? 'active' : ''} onClick={() => setOddsView('trends')}>Trends</button>
+                )}
               </div>
-              <div className="pp-odds-panel-body">
+              <div className={`pp-odds-panel-body${oddsView === 'trends' ? ' pp-odds-panel-body--trends' : ''}`}>
                 {oddsView === 'books'    && <PropBooksTable    prop={selectedProp} />}
                 {oddsView === 'exchange' && <PropExchangeTable prop={selectedProp} />}
                 {oddsView === 'dfs'      && <PropDFSTable      prop={selectedProp} />}
+                {oddsView === 'trends'   && <PitcherTrendsPanel playerId={pitcher.id} stat={TREND_STAT[selectedProp.key]} />}
               </div>
             </div>
           </>
@@ -884,11 +885,7 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
                 <NoPredictionBody pitcher={pitcher} />
               )}
             </div>
-            {pitcher.id != null && (
-              <button type="button" className="pp-trends-btn" onClick={goToTrends}>
-                📈 Prop trends: last 5 / 10 / 15 starts vs the line
-              </button>
-            )}
+
           </div>
         )}
       </div>

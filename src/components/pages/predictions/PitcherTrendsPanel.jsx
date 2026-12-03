@@ -1,24 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ComposedChart, Bar, Cell, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, LabelList, ResponsiveContainer,
 } from 'recharts';
-import { getPitcherPropTrends, TREND_STATS } from '../../../data/services/pitcherPropTrendsService';
-import { TEAM_METADATA } from '../../../data/constants/apiConstants';
-import { headshotUrl, logoUrl } from '../Stats/mlb-schedule/utils/matchupUtils';
+import { getPitcherPropTrends } from '../../../data/services/pitcherPropTrendsService';
 import PremiumLocked from '../../PremiumLocked';
-import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/pitcher-trends.css';
 
 /*
-  Pitcher Prop Trends (/predictions/pitchers/:playerId/trends): a starter's
-  recent starts against the sportsbook line, one bar per start, for the four
-  pitcher props. Premium: the API answers 403 to anyone else and the page shows
-  the premium upsell. :playerId is our internal players.id.
+  Pitcher Prop Trends: the "Trends" tab of a prop in the Pitcher Props modal.
+  A starter's recent starts against the sportsbook line, one bar per start,
+  for one pitcher prop. Premium: the API answers 403 to anyone else and the
+  panel shows the premium upsell. playerId is our internal players.id.
 
-  The full response (all four props) is loaded once. A custom line (offered
-  only when no book has posted one) refetches that one prop with ?stat=&line=
-  and overlays it, so the other props keep their book lines.
+  The full response (all four props) is loaded once per pitcher and cached by
+  the service, so switching props doesn't refetch. A custom line (offered only
+  when no book has posted one) refetches that one prop with ?stat=&line= and
+  overlays it, so the other props keep their book lines.
 
   Contract: docs/pitcher_prop_trends_contract.md in the API repo.
 */
@@ -48,32 +46,6 @@ const fmtNum = (n) => (n == null ? '—' : Number.isInteger(n) ? String(n) : Num
 const fmtRate = (n) => (n == null ? '—' : `${Math.round(n)}%`);
 const mmdd = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}` : '');
 const vsAt = (homeAway) => (homeAway === 'home' ? 'vs' : '@');
-
-// nextGame.date is the ET calendar day and gameTime is "HH:MM" UTC, so an ET
-// evening game is stored as a small-hour UTC time that belongs to the NEXT
-// UTC day (8:10 PM ET = 00:10 UTC). Same rollover the API applies.
-function nextGameDate(g) {
-  if (!g?.date) return null;
-  const [y, m, d] = g.date.split('-').map(Number);
-  if (!g.gameTime) return { date: new Date(y, m - 1, d), hasTime: false };
-  const [hh, mm] = g.gameTime.split(':').map(Number);
-  const dayShift = hh < 10 ? 1 : 0;
-  return { date: new Date(Date.UTC(y, m - 1, d + dayShift, hh, mm)), hasTime: true };
-}
-
-function NextGame({ game }) {
-  if (!game) return null;
-  const when = nextGameDate(game);
-  const day = when?.date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-  const time = when?.hasTime ? when.date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
-  return (
-    <span className="pt-next">
-      <span className="pt-next-opp">{vsAt(game.homeAway)} {game.opponent?.abbreviation || '—'}</span>
-      {day && <span className="pt-muted">{day}{time ? ` · ${time}` : ''}</span>}
-    </span>
-  );
-}
-
 // ── Controls ─────────────────────────────────────────────────────────────────
 
 function Segmented({ options, value, onChange, label }) {
@@ -307,22 +279,16 @@ function SummaryStrip({ windows }) {
   );
 }
 
-// ── Page ─────────────────────────────────────────────────────────────────────
+// ── Panel ────────────────────────────────────────────────────────────────────
 
-export default function PitcherPropTrends() {
-  const { playerId } = useParams();
+// stat: strikeouts | outs | hits_allowed | earned_runs
+export default function PitcherTrendsPanel({ playerId, stat }) {
   const navigate = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const statParam = params.get('stat');
-  const stat = TREND_STATS.includes(statParam) ? statParam : 'strikeouts';
-
   const [state, setState] = useState({ data: null, error: null, status: null, loading: true });
   const [win, setWin] = useState('last10');
   const [split, setSplit] = useState('all');
   const [custom, setCustom] = useState({}); // stat → { line, prop } from a ?line= refetch
   const [customBusy, setCustomBusy] = useState(false);
-
-  useEffect(() => { window.scrollTo(0, 0); }, []);
 
   useEffect(() => {
     let alive = true;
@@ -334,7 +300,6 @@ export default function PitcherPropTrends() {
     return () => { alive = false; };
   }, [playerId]);
 
-  const setStat = (s) => setParams(p => { const n = new URLSearchParams(p); n.set('stat', s); return n; }, { replace: true });
   const changeSplit = (s) => {
     setSplit(s);
     if (s !== 'all' && win === 'season') setWin('last10');
@@ -363,109 +328,51 @@ export default function PitcherPropTrends() {
   }, [prop, split, win, data?.season]);
 
   if (loading) {
-    return (
-      <div className="predictions-page">
-        <div className="predictions-content">
-          <div className="pt-loading"><span className="pp-loading-spinner" /><span>Loading prop trends…</span></div>
-        </div>
-      </div>
-    );
+    return <div className="pt-loading"><span className="pp-loading-spinner" /><span>Loading prop trends…</span></div>;
   }
-
   if (status === 403) {
     return (
-      <div className="predictions-page">
-        <div className="predictions-content">
-          <PremiumLocked
-            title="Pitcher Prop Trends is a Premium feature"
-            sub="Upgrade to see every starter's last 5, 10 and 15 starts, season and home / road splits against today's sportsbook line."
-            onUpgrade={() => navigate('/upgrade')}
-          />
-        </div>
-      </div>
+      <PremiumLocked
+        title="Pitcher Prop Trends is a Premium feature"
+        sub="Upgrade to see every starter's last 5, 10 and 15 starts, season and home / road splits against today's sportsbook line."
+        onUpgrade={() => navigate('/upgrade')}
+      />
     );
   }
-
   if (error || !data) {
-    return (
-      <div className="predictions-page">
-        <div className="predictions-content">
-          <div className="pt-error">⚠ {status === 404 ? 'Pitcher not found.' : error}</div>
-          <Link to="/predictions/pitchers" className="pt-back">← Pitcher Props</Link>
-        </div>
-      </div>
-    );
+    return <div className="pt-error">⚠ {status === 404 ? 'No trend data for this pitcher.' : error}</div>;
   }
+  if (!prop) return <div className="pt-empty">No trend data for this prop.</div>;
 
-  const teamAbbr = data.team?.abbreviation;
-  const teamMlbId = TEAM_METADATA[teamAbbr]?.mlbId;
-  const label = prop?.label || FALLBACK_LABEL[stat];
+  const label = prop.label || FALLBACK_LABEL[stat];
   const windowOptions = split === 'all' ? WINDOWS : WINDOWS.filter(w => w.id !== 'season');
-  const currentWindow = windowFor(prop?.windows, win, split);
+  const currentWindow = windowFor(prop.windows, win, split);
 
   return (
-    <div className="predictions-page">
-      <div className="predictions-content pt-page">
-        <Link to="/predictions/pitchers" className="pt-back">← Pitcher Props</Link>
+    <div className="pt-embed">
+      <LineChip
+        line={prop.line}
+        customLine={custom[stat]?.line ?? null}
+        onCustomLine={applyCustomLine}
+        onClearCustom={clearCustomLine}
+        busy={customBusy}
+      />
 
-        <div className="pt-head">
-          {data.playerMlbId && <img src={headshotUrl(data.playerMlbId)} alt="" className="pt-headshot" onError={e => { e.currentTarget.style.display = 'none'; }} />}
-          <div className="pt-head-info">
-            <span className="pt-eyebrow">Pitcher Prop Trends</span>
-            <h1 className="pt-name">{data.playerName}</h1>
-            <div className="pt-head-meta">
-              {teamMlbId && <img src={logoUrl(teamMlbId)} alt="" className="pt-team-logo" />}
-              {teamAbbr && <span className="pt-team">{teamAbbr}</span>}
-              <NextGame game={data.nextGame} />
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-tabs" role="tablist" aria-label="Prop">
-          {TREND_STATS.map(s => (
-            <button
-              key={s}
-              type="button"
-              role="tab"
-              aria-selected={stat === s}
-              className={`pt-tab${stat === s ? ' active' : ''}`}
-              onClick={() => setStat(s)}
-            >
-              {data.props?.[s]?.label || FALLBACK_LABEL[s]}
-            </button>
-          ))}
-        </div>
-
-        {!prop ? (
-          <div className="pt-empty">No data for this prop.</div>
-        ) : (
-          <>
-            <LineChip
-              line={prop.line}
-              customLine={custom[stat]?.line ?? null}
-              onCustomLine={applyCustomLine}
-              onClearCustom={clearCustomLine}
-              busy={customBusy}
-            />
-
-            <div className="pt-controls">
-              <Segmented options={windowOptions} value={win} onChange={setWin} label="Window" />
-              <Segmented options={SPLITS} value={split} onChange={changeSplit} label="Home or road" />
-            </div>
-
-            <div className="pt-panel">
-              <HitRateBox w={currentWindow} line={prop.line} />
-              <TrendChart games={bars} line={prop.line} label={label} />
-            </div>
-
-            <SummaryStrip windows={prop.windows} />
-          </>
-        )}
-
-        <p className="pt-foot pt-muted">
-          Regular-season starts only. The line is the one posted by the most sportsbooks for the next start; hit rates exclude pushes.
-        </p>
+      <div className="pt-controls">
+        <Segmented options={windowOptions} value={win} onChange={setWin} label="Window" />
+        <Segmented options={SPLITS} value={split} onChange={changeSplit} label="Home or road" />
       </div>
+
+      <div className="pt-panel">
+        <HitRateBox w={currentWindow} line={prop.line} />
+        <TrendChart games={bars} line={prop.line} label={label} />
+      </div>
+
+      <SummaryStrip windows={prop.windows} />
+
+      <p className="pt-foot pt-muted">
+        Regular-season starts only. The line is the one posted by the most sportsbooks for the next start; hit rates exclude pushes.
+      </p>
     </div>
   );
 }

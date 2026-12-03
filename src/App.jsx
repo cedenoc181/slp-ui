@@ -86,7 +86,6 @@ import BatterProps from './components/pages/predictions/BatterProps';
 import BetLibrary from './components/pages/predictions/BetLibrary';
 import Lab from './components/pages/predictions/Lab';
 import ScoutDesk from './components/pages/predictions/ScoutDesk';
-import PitcherPropTrends from './components/pages/predictions/PitcherPropTrends';
 import TrustLedger from './components/pages/predictions/TrustLedger';
 import UpgradePage from './components/pages/Account/UpgradePage';
 
@@ -230,7 +229,6 @@ const PAGE_TITLES = [
   { path: '/predictions',             title: 'Predictions' },
   { path: '/predictions/games',       title: 'Game Props' },
   { path: '/predictions/pitchers',    title: 'Pitcher Props' },
-  { path: '/predictions/pitchers/:playerId/trends', title: 'Pitcher Prop Trends' },
   { path: '/predictions/batters',     title: 'Batter Props' },
   { path: '/predictions/bet-library', title: 'Bet Library' },
   { path: '/predictions/lab',          title: 'Lab' },
@@ -340,9 +338,6 @@ function App() {
           <Route path="/predictions" element={<PredictionsOverview />} />
           <Route path="/predictions/games" element={<ProtectedRoute require="premium"><OffseasonGate><GameProps /></OffseasonGate></ProtectedRoute>} />
           <Route path="/predictions/pitchers" element={<ProtectedRoute require="premium"><OffseasonGate><PitcherProps /></OffseasonGate></ProtectedRoute>} />
-          {/* Premium, but gated by the API: a 403 renders the upsell in the page. No
-              OffseasonGate: past starts (and a custom line) are useful year-round. */}
-          <Route path="/predictions/pitchers/:playerId/trends" element={<ProtectedRoute><PitcherPropTrends /></ProtectedRoute>} />
           <Route path="/predictions/batters" element={<ProtectedRoute require="premium"><OffseasonGate><BatterProps /></OffseasonGate></ProtectedRoute>} />
           <Route path="/predictions/bet-library" element={<ProtectedRoute><BetLibrary /></ProtectedRoute>} />
           <Route path="/predictions/lab" element={<ProtectedRoute require="admin-tools"><Lab /></ProtectedRoute>} />
