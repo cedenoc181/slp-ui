@@ -2,19 +2,26 @@ import { API_BASE_URL } from '../config/apiConfig';
 import { getAccessToken } from './userAuthService';
 
 /*
-  Pitcher prop trends (premium): a starter's last 5 / 10 / 15 starts, season
-  and home / road splits against the current sportsbook line, for strikeouts,
-  outs, hits allowed and earned runs.
+  Prop trends (premium): a player's recent games against the current
+  sportsbook line, with home / road splits. One response shape for both kinds:
 
-  GET /api/v1/predictions/pitcher-props/{player_id}/trends
-    player_id = our players.id; optional stat, line (custom line), season.
+  Pitchers  GET /api/v1/predictions/pitcher-props/{player_id}/trends
+            last 5 / 10 / 15 starts, season; strikeouts, outs, hits_allowed, earned_runs
+  Batters   GET /api/v1/predictions/batter-props/{player_id}/trends
+            last 10 / 20 / 30 games, season; hits, total_bases, home_runs, rbis
+
+  player_id = our players.id; optional stat, line (custom line), season.
   Premium, admins or the early-access allowlist; anyone else gets 403 (show the
   upsell). Unknown player 404, unknown stat 400.
 
   Contract: docs/pitcher_prop_trends_contract.md in the API repo.
 */
 
-export const TREND_STATS = ['strikeouts', 'outs', 'hits_allowed', 'earned_runs'];
+export const TREND_STATS = {
+  pitcher: ['strikeouts', 'outs', 'hits_allowed', 'earned_runs'],
+  batter: ['hits', 'total_bases', 'home_runs', 'rbis'],
+};
+const ROUTE = { pitcher: 'pitcher-props', batter: 'batter-props' };
 
 const TTL = 5 * 60 * 1000; // the server caches 5 minutes too
 const cache = new Map();   // url → { data, expiresAt }
@@ -33,9 +40,12 @@ function qs(params) {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-/** @returns {Promise<object>} the trends response (all four props unless `stat`). */
-export async function getPitcherPropTrends(playerId, { stat, line, season } = {}) {
-  const path = `/api/v1/predictions/pitcher-props/${encodeURIComponent(playerId)}/trends${qs({ stat, line, season })}`;
+/**
+ * kind: 'pitcher' | 'batter'.
+ * @returns {Promise<object>} the trends response (all four props unless `stat`).
+ */
+export async function getPropTrends(kind, playerId, { stat, line, season } = {}) {
+  const path = `/api/v1/predictions/${ROUTE[kind]}/${encodeURIComponent(playerId)}/trends${qs({ stat, line, season })}`;
   const hit = cache.get(path);
   if (hit && Date.now() < hit.expiresAt) return hit.data;
   const token = getAccessToken();
