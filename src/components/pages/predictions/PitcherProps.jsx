@@ -494,7 +494,7 @@ function NoPredictionBody({ pitcher }) {
 
 // ─── Prop panel (inside modal) ────────────────────────────────────────────────
 
-function PropPanel({ prop, onClick }) {
+function PropPanel({ prop, onClick, hasTrends }) {
   const accent = PROP_ACCENTS[prop.key] || 'green';
   const evVal  = parseFloat(prop.ev);
   return (
@@ -537,7 +537,7 @@ function PropPanel({ prop, onClick }) {
         </div>
       </div>
 
-      <div className="pp-prop-view-hint">View odds →</div>
+      <div className="pp-prop-view-hint">{hasTrends ? 'View trends & odds →' : 'View odds →'}</div>
     </button>
   );
 }
@@ -879,7 +879,7 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
               {pitcher.prediction && (isAdmin || pitcher.prediction.scout_ai) ? (
                 <div className="pp-props-grid">
                   {props.map(prop => (
-                    <PropPanel key={prop.key} prop={prop} onClick={() => handlePropClick(prop)} />
+                    <PropPanel key={prop.key} prop={prop} hasTrends={pitcher.id != null && !!TREND_STAT[prop.key]} onClick={() => handlePropClick(prop)} />
                   ))}
                 </div>
               ) : (
