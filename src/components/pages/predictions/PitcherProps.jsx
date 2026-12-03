@@ -744,6 +744,13 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
     );
     window.scrollTo(0, 0);
   };
+  // pitcher.id is our players.id (what the trends route takes).
+  const goToTrends = () => {
+    if (pitcher.id == null) return;
+    onClose();
+    navigate(`/predictions/pitchers/${pitcher.id}/trends`);
+    window.scrollTo(0, 0);
+  };
   const goToTeam = () => {
     const urlName = TEAM_METADATA[pitcher.teamAbbr]?.urlName;
     if (!urlName) return;
@@ -877,6 +884,11 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
                 <NoPredictionBody pitcher={pitcher} />
               )}
             </div>
+            {pitcher.id != null && (
+              <button type="button" className="pp-trends-btn" onClick={goToTrends}>
+                📈 Prop trends: last 5 / 10 / 15 starts vs the line
+              </button>
+            )}
           </div>
         )}
       </div>

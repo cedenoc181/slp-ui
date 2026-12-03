@@ -1,0 +1,52 @@
+import { API_BASE_URL } from '../config/apiConfig';
+import { getAccessToken } from './userAuthService';
+
+/*
+  Pitcher prop trends (premium): a starter's last 5 / 10 / 15 starts, season
+  and home / road splits against the current sportsbook line, for strikeouts,
+  outs, hits allowed and earned runs.
+
+  GET /api/v1/predictions/pitcher-props/{player_id}/trends
+    player_id = our players.id; optional stat, line (custom line), season.
+  Premium, admins or the early-access allowlist; anyone else gets 403 (show the
+  upsell). Unknown player 404, unknown stat 400.
+
+  Contract: docs/pitcher_prop_trends_contract.md in the API repo.
+*/
+
+export const TREND_STATS = ['strikeouts', 'outs', 'hits_allowed', 'earned_runs'];
+
+const TTL = 5 * 60 * 1000; // the server caches 5 minutes too
+const cache = new Map();   // url → { data, expiresAt }
+
+export class TrendsError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function qs(params) {
+  const parts = Object.entries(params)
+    .filter(([, v]) => v != null && v !== '')
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+}
+
+/** @returns {Promise<object>} the trends response (all four props unless `stat`). */
+export async function getPitcherPropTrends(playerId, { stat, line, season } = {}) {
+  const path = `/api/v1/predictions/pitcher-props/${encodeURIComponent(playerId)}/trends${qs({ stat, line, season })}`;
+  const hit = cache.get(path);
+  if (hit && Date.now() < hit.expiresAt) return hit.data;
+  const token = getAccessToken();
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new TrendsError(res.status, typeof body.detail === 'string' ? body.detail : `Request failed (${res.status})`);
+  }
+  const data = await res.json();
+  cache.set(path, { data, expiresAt: Date.now() + TTL });
+  return data;
+}

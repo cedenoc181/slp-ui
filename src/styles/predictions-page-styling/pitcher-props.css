@@ -1664,3 +1664,11 @@
   .pp-name-full  { display: none; }
   .pp-name-short { display: inline; }
 }
+
+/* Entry button in the Pitcher Props modal. */
+.pp-trends-btn {
+  display: block; width: calc(100% - 2rem); margin: 0 1rem 1rem; padding: 0.6rem 1rem;
+  font: inherit; font-size: 0.8rem; font-weight: 700; text-align: center; cursor: pointer;
+  color: #67e8f9; background: rgba(103, 232, 249, 0.08); border: 1px solid rgba(103, 232, 249, 0.3); border-radius: 8px;
+}
+.pp-trends-btn:hover { background: rgba(103, 232, 249, 0.14); }

@@ -10,6 +10,7 @@ import {
 } from '../../../data/constants/cbpcConstants';
 import cbpcService from '../../../data/services/cbpcService';
 import LeagueTabs from '../../LeagueTabs';
+import PremiumLocked from '../../PremiumLocked';
 import batterPropIcon from '../../../assets/icons/batter-prop.png';
 import pitcherPropIcon from '../../../assets/icons/pitcher-prop.png';
 import '../../../styles/predictions-page-styling/predictions.css';
@@ -288,16 +289,11 @@ function TrustLedgerSkeleton() {
 
 function TrustLedgerLocked({ onUpgrade }) {
   return (
-    <div className="tl-locked">
-      <span className="tl-locked-icon">🔒</span>
-      <h3 className="tl-locked-title">Trust Ledger is a Premium feature</h3>
-      <p className="tl-locked-sub">
-        Upgrade to see reliability rankings for all 30 teams, plus today's starter, lineup, and bullpen form.
-      </p>
-      <button type="button" className="sd-btn primary tl-locked-btn" onClick={onUpgrade}>
-        Upgrade to Premium
-      </button>
-    </div>
+    <PremiumLocked
+      title="Trust Ledger is a Premium feature"
+      sub="Upgrade to see reliability rankings for all 30 teams, plus today's starter, lineup, and bullpen form."
+      onUpgrade={onUpgrade}
+    />
   );
 }
 

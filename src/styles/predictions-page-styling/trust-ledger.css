@@ -457,8 +457,8 @@
   border-radius: 16px;
 }
 .tl-locked-icon { font-size: 2rem; }
-.tl-locked-title { font-family: 'Oswald', sans-serif; font-size: 1.05rem; font-weight: 600; color: var(--tl-ink); margin: 0; }
-.tl-locked-sub { font-family: 'Archivo', sans-serif; font-size: 0.85rem; color: var(--tl-ink-muted); margin: 0; max-width: 420px; line-height: 1.5; }
+.tl-locked-title { font-family: 'Oswald', sans-serif; font-size: 1.05rem; font-weight: 600; color: var(--tl-ink, #ffffff); margin: 0; }
+.tl-locked-sub { font-family: 'Archivo', sans-serif; font-size: 0.85rem; color: var(--tl-ink-muted, rgba(255, 255, 255, 0.55)); margin: 0; max-width: 420px; line-height: 1.5; }
 .tl-locked-btn { margin-top: 0.4rem; padding: 0.7rem 1.4rem; }
 
 /* ── Skeleton ─────────────────────────────────────────────────────────────── */
