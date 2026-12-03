@@ -758,7 +758,8 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
 
   const handlePropClick = (prop) => {
     setSelectedProp(prop);
-    setOddsView('books');
+    // Trends leads when the trends API can serve this prop; otherwise the books.
+    setOddsView(pitcher.id != null && TREND_STAT[prop.key] ? 'trends' : 'books');
   };
 
   const accent = selectedProp ? PROP_ACCENTS[selectedProp.key] || 'green' : null;
@@ -806,15 +807,15 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
             {/* ── Odds drawer ── */}
             <div className="pp-odds-panel">
               <div className="pp-odds-toggle">
+                {pitcher.id != null && TREND_STAT[selectedProp.key] && (
+                  <button className={oddsView === 'trends'   ? 'active' : ''} onClick={() => setOddsView('trends')}>Trends</button>
+                )}
                 <button className={oddsView === 'books'    ? 'active' : ''} onClick={() => setOddsView('books')}>Sportsbooks</button>
                 {selectedProp.exchanges.length > 0 && (
                   <button className={oddsView === 'exchange' ? 'active' : ''} onClick={() => setOddsView('exchange')}>Pred. Exchange</button>
                 )}
                 {selectedProp.dfs.length > 0 && (
                   <button className={oddsView === 'dfs'      ? 'active' : ''} onClick={() => setOddsView('dfs')}>DFS</button>
-                )}
-                {pitcher.id != null && TREND_STAT[selectedProp.key] && (
-                  <button className={oddsView === 'trends'   ? 'active' : ''} onClick={() => setOddsView('trends')}>Trends</button>
                 )}
               </div>
               <div className={`pp-odds-panel-body${oddsView === 'trends' ? ' pp-odds-panel-body--trends' : ''}`}>
