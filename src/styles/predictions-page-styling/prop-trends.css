@@ -1,4 +1,4 @@
-/* Pitcher Prop Trends: the Trends tab of a prop in the Pitcher Props modal. */
+/* Prop Trends: the Trends tab of a prop in the Pitcher Props and Batter Props modals. */
 
 .pt-embed { padding: 0.9rem 0.9rem 0.5rem; }
 .pt-muted { color: rgba(255, 255, 255, 0.45); }
@@ -66,6 +66,10 @@
 .pt-legend .sw.under { background: #f87171; }
 .pt-legend .sw.push { background: #94a3b8; }
 .pt-legend .sw.book { height: 3px; width: 14px; background: #fbbf24; border-radius: 2px; }
+.pt-legend .sw.ph {
+  width: auto; height: auto; font-style: normal; font-size: 0.5rem; font-weight: 800; line-height: 1;
+  color: #fbbf24; background: rgba(251, 191, 36, 0.18); border: 1px solid rgba(251, 191, 36, 0.55); padding: 1px 3px;
+}
 
 .pt-tip {
   background: #0b0f16; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px;

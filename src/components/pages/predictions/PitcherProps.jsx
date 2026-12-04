@@ -9,7 +9,7 @@ import { WarRoom, BestPropsBoard } from './ScoutWarRoom';
 import playerStatsService from '../../../data/services/playerStatsServices';
 import api from '../../../data/services/apiService';
 import PredictionsNav from './PredictionsNav';
-import PitcherTrendsPanel from './PitcherTrendsPanel';
+import PropTrendsPanel from './PropTrendsPanel';
 import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/pitcher-props.css';
 import '../../../styles/stats-page-styling/scout-ai.css';
@@ -822,7 +822,7 @@ function PitcherModal({ pitcher, onClose, isAdmin = false }) {
                 {oddsView === 'books'    && <PropBooksTable    prop={selectedProp} />}
                 {oddsView === 'exchange' && <PropExchangeTable prop={selectedProp} />}
                 {oddsView === 'dfs'      && <PropDFSTable      prop={selectedProp} />}
-                {oddsView === 'trends'   && <PitcherTrendsPanel playerId={pitcher.id} stat={TREND_STAT[selectedProp.key]} />}
+                {oddsView === 'trends'   && <PropTrendsPanel kind="pitcher" playerId={pitcher.id} stat={TREND_STAT[selectedProp.key]} />}
               </div>
             </div>
           </>

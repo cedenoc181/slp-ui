@@ -8,6 +8,7 @@ import predictionsService from '../../../data/services/predictionsService';
 import playerStatsService from '../../../data/services/playerStatsServices';
 import { isPreReleaseWindow, DEFAULT_PREVIEW_BADGE } from '../../../data/utils/releaseGate';
 import PredictionsNav from './PredictionsNav';
+import PropTrendsPanel from './PropTrendsPanel';
 import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/batter-props.css';
 import '../../../styles/stats-page-styling/scout-ai.css';
@@ -540,9 +541,13 @@ function PropDFSTable({ market }) {
   );
 }
 
+// Market key → the trends API's stat (batter-props/{id}/trends).
+const TREND_STAT = { hits: 'hits', totalBases: 'total_bases', homeRuns: 'home_runs', rbis: 'rbis' };
+const trendsFor = (batter, market) => batter?.id != null && !!TREND_STAT[market?.key];
+
 // ─── Market panel (in full modal) ────────────────────────────────────────────
 
-function MarketPanel({ market, onClick }) {
+function MarketPanel({ market, onClick, hasTrends }) {
   const evVal = parseFloat(market.ev);
   return (
     <button className={`bp-market-panel accent-${market.accent}`} onClick={onClick}>
@@ -568,7 +573,7 @@ function MarketPanel({ market, onClick }) {
           <span className={`bp-mps-value ev ${evVal > 0 ? 'pos' : 'neg'}`}>{evVal > 0 ? '+' : ''}{market.ev}%</span>
         </div>
       </div>
-      <div className="bp-market-panel-hint">View odds →</div>
+      <div className="bp-market-panel-hint">{hasTrends ? 'View trends & odds →' : 'View odds →'}</div>
     </button>
   );
 }
@@ -605,7 +610,8 @@ function BatterModal({ batter, initialMarketKey, onClose }) {
   const [selectedMarket, setSelectedMarket] = useState(
     initialMarketKey ? (allMarkets.find(m => m.key === initialMarketKey) ?? null) : null
   );
-  const [oddsView, setOddsView] = useState('books');
+  // Trends leads when the trends API can serve this prop; otherwise the books.
+  const [oddsView, setOddsView] = useState(() => (trendsFor(batter, selectedMarket) ? 'trends' : 'books'));
   const [showScout, setShowScout] = useState(false);
   const navigate = useNavigate();
 
@@ -633,7 +639,7 @@ function BatterModal({ batter, initialMarketKey, onClose }) {
     onClose(); navigate(`/team-analytics/${urlName}`); window.scrollTo(0, 0);
   };
 
-  const handleMarketClick = (market) => { setSelectedMarket(market); setOddsView('books'); };
+  const handleMarketClick = (market) => { setSelectedMarket(market); setOddsView(trendsFor(batter, market) ? 'trends' : 'books'); };
   const accent = selectedMarket?.accent ?? null;
   const hasScoutAi = !!batter.scout_ai;
 
@@ -671,12 +677,16 @@ function BatterModal({ batter, initialMarketKey, onClose }) {
             {/* ── Odds drawer ── */}
             <div className="bp-odds-panel">
               <div className="bp-odds-toggle">
+                {trendsFor(batter, selectedMarket) && (
+                  <button className={oddsView === 'trends' ? 'active' : ''} onClick={() => setOddsView('trends')}>Trends</button>
+                )}
                 <button className={oddsView === 'books' ? 'active' : ''} onClick={() => setOddsView('books')}>Sportsbooks</button>
                 <button className={oddsView === 'dfs'   ? 'active' : ''} onClick={() => setOddsView('dfs')}>DFS</button>
               </div>
-              <div className="bp-odds-panel-body">
-                {oddsView === 'books' && <PropBooksTable market={selectedMarket} />}
-                {oddsView === 'dfs'   && <PropDFSTable   market={selectedMarket} />}
+              <div className={`bp-odds-panel-body${oddsView === 'trends' ? ' bp-odds-panel-body--trends' : ''}`}>
+                {oddsView === 'books'  && <PropBooksTable market={selectedMarket} />}
+                {oddsView === 'dfs'    && <PropDFSTable   market={selectedMarket} />}
+                {oddsView === 'trends' && <PropTrendsPanel kind="batter" playerId={batter.id} stat={TREND_STAT[selectedMarket.key]} />}
               </div>
             </div>
           </>
@@ -765,7 +775,7 @@ function BatterModal({ batter, initialMarketKey, onClose }) {
               {hasMarkets ? (
                 <div className="bp-markets-grid">
                   {allMarkets.map(market => (
-                    <MarketPanel key={market.key} market={market} onClick={() => handleMarketClick(market)} />
+                    <MarketPanel key={market.key} market={market} hasTrends={trendsFor(batter, market)} onClick={() => handleMarketClick(market)} />
                   ))}
                 </div>
               ) : (
