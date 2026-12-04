@@ -140,14 +140,26 @@ export function Section({ title, aside, children }) {
 }
 
 // ── Games ───────────────────────────────────────────────────────────────────
-// Statuses refresh once a day, so in-progress games show no score and are
-// never styled as live.
+// The server refreshes games in progress about every 15 minutes, so a live
+// game shows its score and inning ("LIVE · B5").
+export const isLiveGame = (g) => !isFinal(g) && /progress|delay|challenge|review/i.test(g?.status || '');
+
+function inningLabel(g) {
+  if (!g?.inning_state || !g?.current_inning) return null;
+  const short = { Top: 'T', Bottom: 'B', Middle: 'Mid ', End: 'End ' }[g.inning_state] ?? `${g.inning_state} `;
+  return `${short}${g.current_inning}`;
+}
+
 function GameStatus({ game }) {
   if (isFinal(game)) {
     return <span className="wb-game-status">{game.status === 'Completed Early' ? 'Final (early)' : 'Final'}{game.innings_played && game.innings_played !== 9 ? `/${game.innings_played}` : ''}</span>;
   }
+  if (isLiveGame(game)) {
+    const inning = inningLabel(game);
+    const extra = inning || (/progress/i.test(game.status) ? null : game.status);
+    return <span className="wb-game-status wb-game-status--live">LIVE{extra ? ` · ${extra}` : ''}</span>;
+  }
   if (game.status === 'Scheduled') return <span className="wb-game-status">{fmtTime(game)}</span>;
-  if (game.status === 'In Progress') return <span className="wb-game-status wb-game-status--muted">In progress</span>;
   return <span className="wb-game-status wb-game-status--muted">{game.status}</span>;
 }
 
@@ -163,6 +175,7 @@ function GameTeam({ name, abbr, logo, score, won, showScore }) {
 
 export function GameCard({ league, game, showDate = false }) {
   const final = isFinal(game);
+  const showScore = final || isLiveGame(game);
   const tag = game.season_type === 'postseason' || game.game_type !== 'R'
     ? (game.series_description || game.postseason_round)
     : (game.series_description && game.series_description !== 'Regular Season' ? game.series_description : null);
@@ -174,9 +187,9 @@ export function GameCard({ league, game, showDate = false }) {
         <GameStatus game={game} />
       </div>
       <GameTeam name={game.away_team_name} abbr={game.away_team_abbr} logo={game.away_team_logo_url}
-        score={game.away_runs_score} won={final && game.winning_team_id === game.away_team_id} showScore={final} />
+        score={game.away_runs_score} won={final && game.winning_team_id === game.away_team_id} showScore={showScore} />
       <GameTeam name={game.home_team_name} abbr={game.home_team_abbr} logo={game.home_team_logo_url}
-        score={game.home_runs_score} won={final && game.winning_team_id === game.home_team_id} showScore={final} />
+        score={game.home_runs_score} won={final && game.winning_team_id === game.home_team_id} showScore={showScore} />
       {showDate && tag && <div className="wb-game-tag">{tag}</div>}
     </Link>
   );

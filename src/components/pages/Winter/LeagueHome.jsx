@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import cbpcService from '../../../data/services/cbpcService';
 import { isNationsLeague, isWinterOffseason, seasonLabel, winterPaths } from '../../../data/constants/cbpcConstants';
 import {
   useCbpc, Loading, ErrorState, Empty, Section, GameGrid, StandingsTable, LeadersList,
-  TeamLogo, qualifierText, fmtRate, fmtNum, localDayKey, fmtDay, byStart,
+  TeamLogo, qualifierText, fmtRate, fmtNum, localDayKey, fmtDay, byStart, isFinal,
 } from './winterUi';
 
 /*
@@ -14,7 +14,8 @@ import {
   out around nations instead of clubs.
 */
 
-const STATUS_NOTE = 'Game statuses update once a day.';
+const STATUS_NOTE = 'Live scores update about every 15 minutes.';
+const LIVE_POLL_MS = 2 * 60 * 1000;
 
 // Merges per-team game lists into one deduped list, newest first.
 function mergeGames(lists) {
@@ -41,9 +42,27 @@ export function CurrentGames({ league, hideEmpty = false }) {
     cbpcService.getPriorGames(league, 3),
   ]), [league]);
 
+  // Today's games re-poll quietly while any is unfinished, so live scores move
+  // without a reload (and without flashing the loading state).
+  const [freshToday, setFreshToday] = useState(null);
+  const todayList = freshToday ?? data?.[0] ?? null;
+  const unfinished = !!todayList?.some(g => !isFinal(g));
+  useEffect(() => { setFreshToday(null); }, [league]);
+  useEffect(() => {
+    if (!unfinished) return undefined;
+    let alive = true;
+    const t = setInterval(() => {
+      cbpcService.getTodayGames(league, { fresh: true })
+        .then(list => { if (alive && Array.isArray(list)) setFreshToday(list); })
+        .catch(() => {});
+    }, LIVE_POLL_MS);
+    return () => { alive = false; clearInterval(t); };
+  }, [league, unfinished]);
+
   if (loading) return <Loading rows={3} />;
   if (error) return <ErrorState error={error} />;
-  const [today, upcoming, prior] = data;
+  const [, upcoming, prior] = data;
+  const today = todayList || [];
   if (hideEmpty && !today.length && !upcoming.length && !prior.length) return null;
 
   // Doubleheaders: same teams, same date, Game 1 then Game 2 (byStart).

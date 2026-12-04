@@ -282,6 +282,7 @@
 
 .wb-game-status { font-family: 'JetBrains Mono', ui-monospace, monospace; color: var(--slt-ink-muted); white-space: nowrap; }
 .wb-game-status--muted { color: var(--slt-ink-faint); }
+.wb-game-status--live { color: var(--slt-warn); font-weight: 700; }
 
 .wb-game-team { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; font-size: 0.86rem; color: var(--slt-ink-muted); }
 .wb-game-team--won { color: var(--slt-ink); font-weight: 600; }

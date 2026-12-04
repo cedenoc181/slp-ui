@@ -5,6 +5,7 @@ import gamesService from '../../../../data/services/gamesService';
 import predictionsService from '../../../../data/services/predictionsService';
 import { getTeamById } from '../../../../data/constants/apiConstants';
 import { WINTER_ENABLED } from '../../../../data/constants/leagues';
+import defaultLeague from '../../../../data/constants/defaultLeague';
 import LeagueTabs from '../../../LeagueTabs';
 import { WinterScheduleView } from '../../Winter/WinterStatsViews';
 import '../../../../styles/stats-page-styling/mlb-schedule.css';
@@ -459,7 +460,9 @@ function getPriorSeasonTypes() {
 function MLBSchedule() {
   const navigate = useNavigate();
   // Non-MLB leagues have no data yet; they swap the page body for a preview.
-  const [leagueId, setLeagueId] = useState('mlb');
+  // Opens on the league in season (MLB → NCAA → NPB → KBO); in their offseason,
+  // the Serie del Caribe.
+  const [leagueId, setLeagueId] = useState(() => defaultLeague({ enabled: WINTER_ENABLED }));
   const isMlb = leagueId === 'mlb';
   const [activeTab, setActiveTab] = useState('today');
   const [games, setGames] = useState([]);
