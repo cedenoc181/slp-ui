@@ -15,6 +15,7 @@ import articlesData from '../../../data/contentData/article.json';
 import moreArticlesData from '../../../data/contentData/moreArticles.json';
 import { getTeamById, getTeamByDisplayName, TEAMS } from '../../../data/constants/apiConstants';
 import { LEAGUES, WINTER_ENABLED, leagueTabTip } from '../../../data/constants/leagues';
+import defaultLeague from '../../../data/constants/defaultLeague';
 import cbpcService from '../../../data/services/cbpcService';
 import { CBPC_LEAGUES, CBPC_SLUGS, isNationsLeague, rememberWinterLeague, rememberedWinterLeague, seasonLabel } from '../../../data/constants/cbpcConstants';
 import { PANELS, abbr, fmtOdds, useTerminalSlate } from './TerminalShell';
@@ -71,7 +72,8 @@ const LayoutContext = createContext(null);
 
 // ── Leagues ─────────────────────────────────────────────────────────────────
 // The dash bar's league switcher (LEAGUES lives in constants/leagues). The
-// choice is kept per user like the layout, and only selectable ids are restored.
+// choice is kept per user like the layout, and only selectable ids are restored;
+// with no saved choice it opens on the league in season (defaultLeague.js).
 function leagueKey(user) {
   return `slt-league:${user?.id ?? 'guest'}`;
 }
@@ -79,9 +81,10 @@ function leagueKey(user) {
 function loadLeague(key) {
   try {
     const saved = localStorage.getItem(key);
-    return LEAGUES.some(l => l.id === saved && (l.status !== 'soon' || WINTER_ENABLED.includes(l.id))) ? saved : 'mlb';
+    return LEAGUES.some(l => l.id === saved && (l.status !== 'soon' || WINTER_ENABLED.includes(l.id)))
+      ? saved : defaultLeague({ enabled: WINTER_ENABLED });
   } catch {
-    return 'mlb';
+    return defaultLeague({ enabled: WINTER_ENABLED });
   }
 }
 

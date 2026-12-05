@@ -5,6 +5,7 @@ import trustLedgerService from '../../../data/services/trustLedgerService';
 import { getEliminatedMlbIds } from '../../../data/services/postseasonStatus';
 import { TEAM_METADATA } from '../../../data/constants/apiConstants';
 import { WINTER_ENABLED } from '../../../data/constants/leagues';
+import defaultLeague from '../../../data/constants/defaultLeague';
 import {
   CBPC_LEAGUES, CBPC_SLUGS, isNationsLeague, leagueTip, rememberWinterLeague, rememberedWinterLeague, seasonLabel,
 } from '../../../data/constants/cbpcConstants';
@@ -543,8 +544,8 @@ export default function TrustLedger() {
   const [sortDir, setSortDir] = useState(-1); // -1 desc, 1 asc — matches the reference's default (Trust, descending)
   const [postseason, setPostseason] = useState(false);
   const [bootstrapped, setBootstrapped] = useState(false);
-  // Non-MLB leagues have no data yet; they swap the board for a preview.
-  const [league, setLeague] = useState('mlb');
+  // Opens on the league in season (defaultLeague.js).
+  const [league, setLeague] = useState(() => defaultLeague({ enabled: WINTER_ENABLED }));
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
 

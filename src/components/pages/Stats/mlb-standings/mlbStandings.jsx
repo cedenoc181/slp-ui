@@ -5,6 +5,7 @@ import { SEASONS, DEFAULT_SEASON, SEASON_RANGE } from '../../../../data/constant
 import MLBStandingsPostseason from './mlbStandingsPostseason';
 import LeagueTabs from '../../../LeagueTabs';
 import { WINTER_ENABLED } from '../../../../data/constants/leagues';
+import defaultLeague from '../../../../data/constants/defaultLeague';
 import { WinterStandingsView } from '../../Winter/WinterStatsViews';
 import {
   DIVISION_TABS, SPRING_TABS, MlbStandingsBar, MlbDivisionTable, MlbSpringStandings,
@@ -29,7 +30,7 @@ const WEEK_IN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in milliseconds
 function MLBStandings() {
   // leagueId is the sport league (MLB, Serie del Caribe…); selectedLeague below
   // is AL/NL or Cactus/Grapefruit within MLB.
-  const [leagueId, setLeagueId] = useState('mlb');
+  const [leagueId, setLeagueId] = useState(() => defaultLeague({ enabled: WINTER_ENABLED }));
   const isMlb = leagueId === 'mlb';
   const [selectedLeague, setSelectedLeague] = useState(initialStandingsState.league);
   const [selectedSeason, setSelectedSeason] = useState(DEFAULT_SEASON);

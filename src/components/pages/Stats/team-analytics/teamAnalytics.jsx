@@ -6,9 +6,11 @@
 // ============================================================================
 
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../../../context/AuthContext';
 import { WinterTeamView } from '../../Winter/WinterStatsViews';
+import { WINTER_ENABLED } from '../../../../data/constants/leagues';
+import defaultLeague from '../../../../data/constants/defaultLeague';
 
 // Hook
 import { useTeamAnalytics } from './hooks';
@@ -124,8 +126,11 @@ function TeamAnalytics() {
     statsSeasonType,
   } = useTeamAnalytics();
 
-  // Non-MLB leagues have no data yet; they swap the page body for a preview.
-  const [league, setLeague] = React.useState('mlb');
+  // Opens on the league in season (defaultLeague.js), except a link to an MLB
+  // team (/team-analytics/:teamName) stays on MLB.
+  const { teamName } = useParams();
+  const [league, setLeague] = React.useState(() =>
+    teamName ? 'mlb' : defaultLeague({ enabled: WINTER_ENABLED }));
 
   // ========== Computed Values ==========
   const seasonData = getSeasonData(teamSeasonData, timeframe);

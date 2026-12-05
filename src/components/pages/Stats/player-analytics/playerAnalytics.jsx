@@ -12,6 +12,7 @@ import {
   getTeamIdFromAbbr,
 } from '../../../../data/constants/apiConstants';
 import { MLB_TEAM_GROUPS, WINTER_ENABLED } from '../../../../data/constants/leagues';
+import defaultLeague from '../../../../data/constants/defaultLeague';
 import LeagueTabs from '../../../LeagueTabs';
 import { WinterPlayersView } from '../../Winter/WinterStatsViews';
 import '../../../../styles/stats-page-styling/player-analytics.css';
@@ -72,8 +73,10 @@ function PlayerAnalytics() {
     }
   }, [user?.favoriteTeamId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Non-MLB leagues have no data yet; they swap the page body for a preview.
-  const [league, setLeague] = useState('mlb');
+  // Opens on the league in season (defaultLeague.js), except a link to an MLB
+  // team (?team=) stays on MLB.
+  const [league, setLeague] = useState(() =>
+    searchParams.get('team') ? 'mlb' : defaultLeague({ enabled: WINTER_ENABLED }));
   const isMlb = league === 'mlb';
 
   // Sync state FROM URL params when they change externally (e.g., navigation from Team Analytics)
