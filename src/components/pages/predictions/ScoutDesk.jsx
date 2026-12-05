@@ -338,11 +338,11 @@ export default function ScoutDesk() {
   const [openPlay, setOpenPlay] = useState(null);
   const [trackedIds, setTrackedIds] = useState({});
   const [toast, setToast] = useState(null);
-  // MLB / Winter filter (?league=winter). Winter (the CBPC board) is admins
-  // only; with no choice in the URL it leads during the MLB offseason.
+  // MLB / Winter filter (?league=winter). Winter (the CBPC board) is for
+  // premium and admins; with no choice in the URL it leads in the MLB offseason.
   const [params, setParams] = useSearchParams();
   const leagueParam = params.get('league');
-  const winter = !!isAdmin && (leagueParam === 'winter' || (leagueParam == null && isOffseason()));
+  const winter = !!isPremium && (leagueParam === 'winter' || (leagueParam == null && isOffseason()));
   const setLeague = (league) => setParams({ league }, { replace: true });
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
@@ -441,7 +441,7 @@ export default function ScoutDesk() {
           )}
         </div>
 
-        {isAdmin && (
+        {isPremium && (
           <div className="sd-league-filter" role="tablist" aria-label="League">
             <button type="button" role="tab" aria-selected={!winter} className={`sd-league-btn${!winter ? ' active' : ''}`} onClick={() => setLeague('mlb')}>MLB</button>
             <button type="button" role="tab" aria-selected={winter} className={`sd-league-btn${winter ? ' active' : ''}`} onClick={() => setLeague('winter')}>Winter</button>

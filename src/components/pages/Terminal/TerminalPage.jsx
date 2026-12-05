@@ -17,6 +17,8 @@ import { getTeamById, getTeamByDisplayName, TEAMS } from '../../../data/constant
 import { LEAGUES, WINTER_ENABLED, leagueTabTip } from '../../../data/constants/leagues';
 import defaultLeague from '../../../data/constants/defaultLeague';
 import cbpcService from '../../../data/services/cbpcService';
+import cbpcAdminService from '../../../data/services/cbpcAdminService';
+import fairOdds from '../../../data/utils/fairOdds';
 import { CBPC_LEAGUES, CBPC_SLUGS, isNationsLeague, rememberWinterLeague, rememberedWinterLeague, seasonLabel } from '../../../data/constants/cbpcConstants';
 import { PANELS, abbr, fmtOdds, useTerminalSlate } from './TerminalShell';
 import { byStart, doubleheaderLabel, fmtTime as fmtWinterTime } from '../Winter/winterUi';
@@ -38,8 +40,17 @@ const DIVISIONS = ['AL East', 'AL Central', 'AL West', 'NL East', 'NL Central', 
 // ── Layout (drag-to-reorder) ────────────────────────────────────────────────
 // Users can drag panels by their grip to rearrange the grid. The order is kept
 // per user in localStorage; unknown ids are dropped and panels added later are
-// appended, so a saved layout never hides a panel.
-const DEFAULT_ORDER = PANELS.map(p => p.id);
+// appended, so a saved layout never hides a panel. Until a user rearranges
+// (the order is saved only on a drag or grip move), the Live Game card leads,
+// then the Model Board, Top Props / Top Pick and Trust Ledger; the rest follow
+// in PANELS order, with the Sandlot Insider card last.
+const LEAD_PANELS = ['live', 'predictions', 'props', 'ledger'];
+const LAST_PANELS = ['insider'];
+const DEFAULT_ORDER = [
+  ...LEAD_PANELS,
+  ...PANELS.map(p => p.id).filter(id => !LEAD_PANELS.includes(id) && !LAST_PANELS.includes(id)),
+  ...LAST_PANELS,
+];
 
 function layoutKey(user) {
   return `slt-layout:${user?.id ?? 'guest'}`;
@@ -1293,6 +1304,159 @@ function PropsPanel({ flash, expanded, onExpand, onClose }) {
   );
 }
 
+// ── Today's Top Pick (winter: CBPC Scout Desk board) ───────────────────────
+// The Serie del Caribe view's props slot: the day's CBPC Scout Desk moneyline
+// picks, most probable first. Premium (and admins) see every pick; free users
+// see the single most probable play, then a couple of blurred placeholder rows
+// and the upgrade prompt. The server trims the board for free users (top pick
+// plus hiddenCount), so the blurred rows are placeholders, never real picks.
+const winterPickName = (t) => (t && typeof t === 'object' ? (t.team_name || t.name || '') : (t || ''));
+const winterPickAbbr = (t) => (t && typeof t === 'object' ? (t.team_abbreviation || t.abbreviation || winterPickName(t)) : (t || ''));
+
+// The picked side: the server's `side`, else matched from the selection.
+function winterPickSide(p) {
+  if (p.side === 'home' || p.side === 'away') return p.side;
+  const sel = String(p.selection || '').toLowerCase();
+  const home = winterPickName(p.home).toLowerCase();
+  const away = winterPickName(p.away).toLowerCase();
+  if (home && sel.includes(home)) return 'home';
+  if (away && sel.includes(away)) return 'away';
+  return null;
+}
+
+function winterPickResult(p) {
+  const r = p.result;
+  const status = typeof r === 'string' ? r : r?.status;
+  if (status === 'won') return <span className="slt-pick-result won">Won</span>;
+  if (status === 'lost') return <span className="slt-pick-result lost">Lost</span>;
+  if (status === 'void') return <span className="slt-pick-result void">Postponed</span>;
+  return null;
+}
+
+function WinterPickRow({ p, detailed, showMarket }) {
+  const side = winterPickSide(p);
+  const team = side ? p[side] : null;
+  const opp = side ? p[side === 'home' ? 'away' : 'home'] : null;
+  const b = BADGE[p.consensus?.level];
+  // Kalshi's price is admins only (display terms not reviewed); everyone else
+  // gets the model's own odds: the board's model band price, else fair odds.
+  const odds = showMarket ? (p.bandOdds ?? p.odds)
+    : p.bandOdds != null && p.bandSource === 'model' ? p.bandOdds : fairOdds(p.modelProb);
+  const time = p.startTimeTbd ? 'Time TBD'
+    : p.firstPitch ? new Date(p.firstPitch).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const rationale = p.reasoning?.rationale || p.scoutReasoning;
+  return (
+    <div className={`slt-prop${detailed ? ' slt-prop--detailed' : ''}`}>
+      <div className="slt-prop-top">
+        <span className="slt-prop-sel slt-team-cell">
+          {team && <WinterLogo src={team.logo_url} code={winterPickAbbr(team)} size="sm" />}
+          {team ? winterPickName(team) : p.selection}
+        </span>
+        {winterPickResult(p) || (b && <span className={`slt-badge ${b.cls}`}>{p.consensus?.label || b.label}</span>)}
+      </div>
+      <div className="slt-prop-meta">
+        <span className="slt-prop-subject">
+          Moneyline · {p.league}{opp ? ` · ${side === 'home' ? 'vs' : '@'} ${winterPickAbbr(opp)}` : ''}{time ? ` · ${time}` : ''}
+        </span>
+        <span className="slt-mono">
+          {p.modelProb != null ? `${Math.round(p.modelProb * 100)}%` : ''}
+          {p.modelProb != null && odds != null ? ' · ' : ''}
+          {fmtOdds(odds) ?? ''}
+        </span>
+      </div>
+      {detailed && rationale && <p className="slt-prop-why">{rationale}</p>}
+    </div>
+  );
+}
+
+// Placeholder rows behind the blur for free users (no real pick data).
+function BlurredPickRows({ count }) {
+  return Array.from({ length: count }, (_, i) => (
+    <div key={i} className="slt-prop slt-prop--blurred" aria-hidden="true">
+      <div className="slt-prop-top">
+        <span className="slt-prop-sel">Premium pick</span>
+        <span className="slt-badge consensus">Consensus</span>
+      </div>
+      <div className="slt-prop-meta">
+        <span className="slt-prop-subject">Moneyline · LIDOM · 7:00 PM</span>
+        <span className="slt-mono">58% · -120</span>
+      </div>
+    </div>
+  ));
+}
+
+// The blurred rows with a compact upgrade bar laid over them, so both fit in
+// the card's clamped height.
+function LockedPicks({ blurred, text }) {
+  return (
+    <div className="slt-locked-picks">
+      <BlurredPickRows count={Math.max(1, blurred)} />
+      <div className="slt-locked-over">
+        <span>{text}</span>
+        <Link to="/upgrade" className="slt-locked-cta">Upgrade to Premium</Link>
+      </div>
+    </div>
+  );
+}
+
+function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
+  const { isPremium, isAdmin } = useAuth();
+  const full = isPremium || isAdmin;
+  // { board, hiddenCount } once loaded; error is the load failure, if any.
+  const [state, setState] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    cbpcAdminService.getScoutDeskBoard(etToday())
+      .then(data => { if (alive) setState({ board: data?.board ?? null, hiddenCount: data?.hiddenCount ?? data?.board?.hiddenCount ?? null }); })
+      .catch(err => { if (alive) setState({ board: null, error: err?.status || 'error' }); });
+    return () => { alive = false; };
+  }, [full]);
+
+  const sorted = useMemo(() => {
+    const picks = Array.isArray(state?.board?.picks) ? state.board.picks : [];
+    return [...picks].sort((a, b) => (b.modelProb ?? -1) - (a.modelProb ?? -1));
+  }, [state]);
+
+  // Free users: the most probable play, plus up to two blurred rows for the rest.
+  const shown = full ? sorted : sorted.slice(0, 1);
+  const hidden = full ? 0 : (state?.hiddenCount ?? Math.max(0, sorted.length - 1));
+  const blurred = Math.min(2, hidden);
+  const total = shown.length + hidden;
+
+  const emptyText = state?.error
+    ? 'Winter picks aren\'t available right now.'
+    : !state?.board
+      ? 'Today\'s winter board isn\'t built yet. It\'s ready about an hour before the first game.'
+      : 'No winter plays cleared the bar today.';
+  const lockedText = `${hidden} more winter ${hidden === 1 ? 'pick' : 'picks'} today with Premium`;
+  const sub = total ? (full ? `${Math.min(4, total)} of ${total}` : `1 of ${total}`) : null;
+
+  return (
+    <>
+      <Panel id="props" title="Today's Top Pick" flash={flash} onExpand={onExpand} sub={sub}>
+        {state === null && <Skeleton rows={3} />}
+        {state !== null && shown.length === 0 && <Empty>{emptyText}</Empty>}
+        {shown.slice(0, 4).map((p, i) => <WinterPickRow key={p.id ?? i} p={p} showMarket={isAdmin} />)}
+        {hidden > 0 && <LockedPicks blurred={blurred} text={lockedText} />}
+      </Panel>
+
+      <Sheet
+        open={expanded}
+        onClose={onClose}
+        title="Today's Top Pick"
+        sub={full ? "Every pick on today's winter board, most probable first" : "Today's most probable winter play"}
+        route={full ? '/predictions/scout-desk?league=winter' : '/upgrade'}
+        routeLabel={full ? 'Open the War Room' : 'Upgrade to Premium'}
+      >
+        {state !== null && shown.length === 0 && <Empty>{emptyText}</Empty>}
+        {shown.map((p, i) => <WinterPickRow key={p.id ?? i} p={p} detailed showMarket={isAdmin} />)}
+        {hidden > 0 && <LockedPicks blurred={blurred} text={lockedText} />}
+      </Sheet>
+    </>
+  );
+}
+
 // ── Trust Ledger ────────────────────────────────────────────────────────────
 // Today's ET game day as YYYY-MM-DD — the ledger's date (and so its season
 // year) is the ET day, not the viewer's local one.
@@ -1620,12 +1784,13 @@ function InsiderPanel({ flash, expanded, onExpand, onClose }) {
 }
 
 // ── Model Board (premium predictions) ───────────────────────────────────────
-// MLB picks, plus (admins only) the winter leagues' model picks, ranked
-// together by win probability. Winter rows carry a league tag and Kalshi's
-// ask in place of a sportsbook line; they have no projected total.
+// MLB picks, plus the winter leagues' model picks, ranked together by win
+// probability. Winter rows carry a league tag and, in place of a sportsbook
+// line, Kalshi's ask for admins or the model's fair odds for everyone else
+// (Kalshi's display terms aren't reviewed); they have no projected total.
 function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
   const { isPremium, isAdmin } = useAuth();
-  const winterGames = useWinterPredictions(!!isAdmin);
+  const winterGames = useWinterPredictions(!!isPremium);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(false);
 
@@ -1667,12 +1832,14 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
         pick: t.team_abbreviation,
         logo: t.logo_url,
         prob: g.pick.win_prob * 100,
-        odds: t.kalshi?.yes_ask != null ? `${Math.round(t.kalshi.yes_ask * 100)}¢` : null,
+        odds: isAdmin
+          ? (t.kalshi?.yes_ask != null ? `${Math.round(t.kalshi.yes_ask * 100)}¢` : null)
+          : fmtOdds(fairOdds(g.pick.win_prob)),
         total: null,
         line: null,
       };
     }))
-    .sort((a, b) => b.prob - a.prob), [rows, winterGames]);
+    .sort((a, b) => b.prob - a.prob), [rows, winterGames, isAdmin]);
 
   // MLB games still inside the release gate (winter picks don't count here).
   const pending = Math.max(0, (rows || []).length - picks.filter(p => !p.league).length);
@@ -2659,7 +2826,9 @@ export default function TerminalPage() {
 
   const panels = {
     watchlist:   <WatchlistPanel league={league} standings={standings} games={games} onList={setWatchlist} {...panelProps('watchlist')} />,
-    props:       <PropsPanel {...panelProps('props')} />,
+    props:       league === 'sdc'
+      ? <WinterTopPickPanel {...panelProps('props')} />
+      : <PropsPanel {...panelProps('props')} />,
     ledger:      <TrustLedgerPanel league={league} {...panelProps('ledger')} />,
     insider:     <InsiderPanel {...panelProps('insider')} />,
     predictions: <PredictionsPanel {...panelProps('predictions')} />,

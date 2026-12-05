@@ -10,14 +10,17 @@ import '../styles/predictions-page-styling/predictions.css';
  * with no offseason notice, so the boards can still be checked. Bet Library
  * and Trust Ledger stay open.
  */
-export default function OffseasonGate({ children }) {
-  const { isAdmin } = useAuth();
+export default function OffseasonGate({ children, winter = false }) {
+  const { isAdmin, isPremium } = useAuth();
   if (!isOffseason()) return children;
 
   // Admins keep the live boards (MLB for testing, plus the winter leagues'
   // picks) with no offseason notice. Everyone else gets the closed gate until
-  // the winter-league predictions are released to the public.
+  // the MLB season opens (premium keeps the winter pages, see below).
   if (isAdmin) return children;
+  // Pages that carry the winter leagues' picks (Game Props, Scout Desk) stay
+  // open to premium through the MLB offseason.
+  if (winter && isPremium) return children;
 
   return (
     <div className="predictions-page">

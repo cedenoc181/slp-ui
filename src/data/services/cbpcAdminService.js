@@ -2,14 +2,17 @@ import { API_BASE_URL } from '../config/apiConfig';
 import { getAccessToken } from './userAuthService';
 
 /*
-  Admin-only winter-league (CBPC) moneyline model routes. Every call sends the
-  admin's bearer token; the server answers 403 to anyone else. Only the admin
-  Winter Moneyline page (/admin/winter-moneyline) and the CBPC Scout Desk
-  (the Winter filter on /predictions/scout-desk) may use this.
+  Winter-league (CBPC) moneyline model routes. Every call sends the user's
+  bearer token. Admins get everything; premium reads the moneyline picks and
+  the Scout Desk board (Game Props, Predictions overview, Scout Desk, Terminal),
+  and the Terminal's "Today's Top Pick" card reads the board for every user,
+  trimmed by the server for free users (top pick + hiddenCount). Kalshi's
+  prices are admins only (featureFlags.js). Performance and the admin Winter
+  Moneyline page (/admin/winter-moneyline) stay admins only.
 
   Responses are cached for at most 5 minutes; refresh({ fresh: true }) skips
-  the cache. Errors keep their HTTP status (403 → send to login, 404 → no
-  model for that league).
+  the cache. Errors keep their HTTP status (401 → send to login, 403 → this
+  account's tier isn't served yet, 404 → no model for that league).
 
   Contract: docs/cbpc_api_contract.md in the API repo, "Moneyline model
   (admins only)".

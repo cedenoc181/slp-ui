@@ -4,9 +4,10 @@ import cbpcAdminService, { MONEYLINE_LEAGUES } from '../../../data/services/cbpc
 import { CBPC_LEAGUES } from '../../../data/constants/cbpcConstants';
 
 /*
-  Admins only: today's winter-league moneyline predictions (LIDOM, LVBP, LMP,
-  LBPRC) from /cbpc/{league}/admin/predictions/moneyline, which answers 403 to
-  anyone else. Used by the Game Props board, the Predictions overview and the
+  Premium and admins: today's winter-league moneyline predictions (LIDOM,
+  LVBP, LMP, LBPRC) from /cbpc/{league}/admin/predictions/moneyline. A 403
+  (the server not yet serving premium) leaves the list empty; only a 401
+  (signed out) sends to the login page. Used by the Game Props board, the Predictions overview and the
   Terminal's Model Board. Each game gets slug, leagueShort and threshold.
 */
 
@@ -20,7 +21,7 @@ function winterStartKey(g, all) {
 }
 
 // Today's winter games across the four leagues, open (undecided) ones only,
-// like the MLB board. enabled=false (non-admins) fetches nothing: null stays
+// like the MLB board. enabled=false (non-premium) fetches nothing: null stays
 // "loading" only while enabled.
 export default function useWinterPredictions(enabled) {
   const navigate = useNavigate();
@@ -34,7 +35,7 @@ export default function useWinterPredictions(enabled) {
       .then(d => (d?.games || []).map(g => ({ ...g, slug, leagueShort: CBPC_LEAGUES[slug].short, threshold: d.confident_threshold })))))
       .then(settled => {
         if (!alive) return;
-        if (settled.some(r => r.status === 'rejected' && [401, 403].includes(r.reason?.status))) {
+        if (settled.some(r => r.status === 'rejected' && r.reason?.status === 401)) {
           navigate('/account', { replace: true, state: { from: location } });
           return;
         }

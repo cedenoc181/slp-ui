@@ -1472,3 +1472,16 @@
 #slt-panel-live .slt-panel-title { white-space: nowrap; }
 #slt-panel-live .slt-panel-tools { min-width: 0; }
 #slt-panel-live .slt-matchup-select { min-width: 0; flex: 0 1 auto; }
+
+/* Today's Top Pick (winter): free users' blurred placeholder rows and results. */
+.slt-prop--blurred { filter: blur(4px); opacity: 0.5; user-select: none; pointer-events: none; }
+.slt-locked-picks { position: relative; }
+.slt-locked-over {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 0.5rem 0.75rem; text-align: center; padding: 0.5rem;
+  font-size: 0.8rem; color: var(--slt-ink, #e6edf3);
+}
+.slt-pick-result { font-size: 0.66rem; font-weight: 800; border-radius: 5px; padding: 0.1rem 0.4rem; }
+.slt-pick-result.won { color: #4ade80; background: rgba(74,222,128,0.14); }
+.slt-pick-result.lost { color: #f87171; background: rgba(248,113,113,0.14); }
+.slt-pick-result.void { color: rgba(255,255,255,0.55); background: rgba(255,255,255,0.08); }

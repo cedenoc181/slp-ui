@@ -2,18 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import cbpcAdminService from '../../../data/services/cbpcAdminService';
 import { toPct } from '../../../data/services/scoutDesk';
+import fairOdds from '../../../data/utils/fairOdds';
+import { useAuth } from '../../../context/AuthContext';
 import { DrawerShell, AnalystPanel, ConvictionDots, fmtOdds, plCls, fmtUnits, teamName as mlbTeamName } from './ScoutWarRoom';
 import profitAndLossIcon from '../../../assets/icons/profit-and-loss.png';
 import '../../../styles/predictions-page-styling/cbpc-scout-desk.css';
 
 /*
   CBPC Scout Desk: the Winter filter of the Scout Desk (/predictions/scout-desk
-  ?league=winter), admins only — ScoutDesk renders <CbpcBoard> only for admins.
+  ?league=winter), for premium and admins. Kalshi's numbers (market odds,
+  break-even, edge) are admins only: Kalshi's display terms aren't reviewed
+  (featureFlags.js), so everyone else sees the model's own odds.
   The winter-league version of the MLB War Room: the day's best moneyline plays
   across LIDOM, LVBP, LMP and LBPRC.
 
-  GET /api/v1/predictions/scout-desk/cbpc/board?date=YYYY-MM-DD (admin bearer
-  token, 403 for anyone else) → { date, season, record, board }. board is null
+  GET /api/v1/predictions/scout-desk/cbpc/board?date=YYYY-MM-DD (bearer token;
+  403 while the server serves admins only) → { date, season, record, board }. board is null
   until the day's board is built; otherwise { picks[], shortlist[], cut[],
   warRoom, llmModel, builtAt }. The cut list (honorable mentions) and the
   model name aren't shown. Picks carry the MLB game-prop pick shape plus
@@ -126,16 +130,21 @@ function AiAgreement({ ai }) {
 
 // ── Pick card ─────────────────────────────────────────────────────────────────
 
-function PickCard({ play, onOpen, reason }) {
+function PickCard({ play, onOpen, reason, showMarket }) {
   const side = pickSide(play);
   const picked = side ? play[side] : null;
   const consensusCls = CONSENSUS_CLS[play.consensus?.level] || 'pass';
   const time = firstPitchLabel(play);
-  const hasMarket = play.odds != null;
+  // Kalshi's numbers are admins only (showMarket); everyone else gets the
+  // model's odds and no break-even / edge (both are measured against Kalshi).
+  const hasMarket = showMarket && play.odds != null;
   // bandOdds: the odds the board's band was judged on, Kalshi's tradable price
   // or (bandSource "model") the model's fair price. Older boards don't have it.
-  const shownOdds = play.bandOdds ?? play.odds;
-  const oddsSource = play.bandOdds != null ? (play.bandSource === 'model' ? 'Model odds' : 'Kalshi') : (hasMarket ? 'Kalshi' : null);
+  const modelBand = play.bandOdds != null && play.bandSource === 'model';
+  const shownOdds = showMarket ? (play.bandOdds ?? play.odds)
+    : modelBand ? play.bandOdds : fairOdds(play.modelProb);
+  const oddsSource = !showMarket ? 'Model odds'
+    : play.bandOdds != null ? (modelBand ? 'Model odds' : 'Kalshi') : (hasMarket ? 'Kalshi' : null);
   return (
     <div className={`sd-bp-card cbpc-card ${consensusCls}`}>
       <div className="sd-bp-card-top">
@@ -170,19 +179,21 @@ function PickCard({ play, onOpen, reason }) {
             <strong className={shownOdds > 0 ? 'pos' : 'neg'}>{fmtOdds(shownOdds)}</strong>
             {oddsSource && <small className="cbpc-odds-src">{oddsSource}</small>}
           </div>
-        ) : (
+        ) : showMarket ? (
           <div className="sd-bp-stat"><span>Market</span><strong className="cbpc-nomarket">No Kalshi market</strong></div>
-        )}
+        ) : null}
         {hasMarket && play.breakEven != null && (
           <div className="sd-bp-stat">
             <span>Break-even</span>
             <strong>{toPct(play.breakEven)}%</strong>
           </div>
         )}
-        <div className="sd-bp-stat">
-          <span>Edge</span>
-          <strong className={plCls(play.edge)}>{fmtEdge(play.edge)}</strong>
-        </div>
+        {showMarket && (
+          <div className="sd-bp-stat">
+            <span>Edge</span>
+            <strong className={plCls(play.edge)}>{fmtEdge(play.edge)}</strong>
+          </div>
+        )}
         {play.conviction != null && (
           <div className="sd-bp-stat">
             <span>Conviction</span>
@@ -201,7 +212,7 @@ function PickCard({ play, onOpen, reason }) {
 
 // ── War Room drawer ───────────────────────────────────────────────────────────
 
-function CbpcWarRoom({ play, onClose }) {
+function CbpcWarRoom({ play, onClose, showMarket }) {
   // Votes are home / away / pass: show the team voted for.
   const voteMeta = (vote) => {
     if (vote === 'home' || vote === 'away') {
@@ -222,8 +233,14 @@ function CbpcWarRoom({ play, onClose }) {
         </div>
         <div className="sd-drawer-nums">
           <div><span className="sd-num-lbl">Model</span><span className="sd-num">{play.modelProb != null ? `${toPct(play.modelProb)}%` : '—'}</span></div>
-          <div><span className="sd-num-lbl">Odds</span><span className={`sd-num ${play.odds > 0 ? 'pos' : 'neg'}`}>{play.odds != null ? fmtOdds(play.odds) : 'No market'}</span></div>
-          <div><span className="sd-num-lbl">Edge</span><span className={`sd-num ${plCls(play.edge)}`}>{fmtEdge(play.edge)}</span></div>
+          {showMarket ? (
+            <>
+              <div><span className="sd-num-lbl">Odds</span><span className={`sd-num ${play.odds > 0 ? 'pos' : 'neg'}`}>{play.odds != null ? fmtOdds(play.odds) : 'No market'}</span></div>
+              <div><span className="sd-num-lbl">Edge</span><span className={`sd-num ${plCls(play.edge)}`}>{fmtEdge(play.edge)}</span></div>
+            </>
+          ) : fairOdds(play.modelProb) != null && (
+            <div><span className="sd-num-lbl">Model odds</span><span className={`sd-num ${fairOdds(play.modelProb) > 0 ? 'pos' : 'neg'}`}>{fmtOdds(fairOdds(play.modelProb))}</span></div>
+          )}
         </div>
       </div>
 
@@ -375,6 +392,7 @@ function DailyLog({ onOpen }) {
 
 export function CbpcBoard() {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const location = useLocation();
   // Always today's board: past days live in the daily log (no date picker).
   const date = etToday();
@@ -388,8 +406,13 @@ export function CbpcBoard() {
       .then(data => { if (alive) setState({ data, error: null, busy: false }); })
       .catch(err => {
         if (!alive) return;
-        if ([401, 403].includes(err?.status)) {
+        if (err?.status === 401) {
           navigate('/account', { replace: true, state: { from: location } });
+          return;
+        }
+        // 403: the server isn't serving this account's tier the board yet.
+        if (err?.status === 403) {
+          setState({ data: null, error: 'Winter picks aren\'t available for your account yet.', busy: false });
           return;
         }
         setState({ data: null, error: err?.message || 'Failed to load the board.', busy: false });
@@ -423,7 +446,7 @@ export function CbpcBoard() {
           {board.warRoom === 'unavailable' && <div className="cbpc-note">War Room offline: deterministic picks</div>}
           {picks.length > 0 ? (
             <div className="sd-bp-grid cbpc-grid">
-              {picks.map((p, i) => <PickCard key={p.id || i} play={p} onOpen={setOpenPlay} />)}
+              {picks.map((p, i) => <PickCard key={p.id || i} play={p} onOpen={setOpenPlay} showMarket={isAdmin} />)}
             </div>
           ) : (
             <div className="sd-empty">
@@ -446,7 +469,7 @@ export function CbpcBoard() {
         <DailyLog onOpen={setOpenPlay} />
       </RecordStrip>
 
-      {openPlay && <CbpcWarRoom play={openPlay} onClose={closeDrawer} />}
+      {openPlay && <CbpcWarRoom play={openPlay} onClose={closeDrawer} showMarket={isAdmin} />}
     </>
   );
 }

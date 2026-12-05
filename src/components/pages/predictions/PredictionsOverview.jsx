@@ -94,9 +94,9 @@ export default function PredictionsOverview() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, isPremium, isAdmin } = useAuth();
-  // The admin winter board belongs to the in-app /predictions page, not the
-  // /products/predictions marketing page that shares this component.
-  const showAdmin = isAdmin && location.pathname === '/predictions';
+  // The winter board (premium and admins) belongs to the in-app /predictions
+  // page, not the /products/predictions marketing page that shares this component.
+  const showWinter = isPremium && location.pathname === '/predictions';
 
   // Non-premium tab clicks (Header "Predictions" dropdown) land here with a hash
   // like #pov-feature-games — scroll to the correlated feature section.
@@ -122,10 +122,10 @@ export default function PredictionsOverview() {
   return (
     <div className="predictions-page pov-page">
 
-      {/* Admins: today's winter-league model picks (LIDOM, LVBP, LMP, LBPRC),
-          drawn like the live MLB Game Props board. No league switch: every
-          league shows together, and only admins see this section. */}
-      {showAdmin && (
+      {/* Premium and admins: today's winter-league model picks (LIDOM, LVBP,
+          LMP, LBPRC), drawn like the live MLB Game Props board. No league
+          switch: every league shows together. */}
+      {showWinter && (
         <div className="predictions-content">
           <WinterGameBoard />
         </div>
@@ -136,11 +136,11 @@ export default function PredictionsOverview() {
       <div className="pov-hero">
         <div className="pov-hero-inner">
           <span className="pov-hero-eyebrow">Sandlotpicks Predictions</span>
-          {/* Not for admins: they get the winter-league board instead. */}
+          {/* Premium (not admins): the MLB return date, under the winter board. */}
           {isPremium && !isAdmin && isOffseason() && (
             <div className="pov-offseason-note">
               <span className="pov-offseason-note__tag">{'// OFFSEASON'}</span>
-              Predictions available Opening Day of the new season ({OFFSEASON.nextSeason}) — {salesReopenLabel()}
+              MLB predictions return Opening Day {OFFSEASON.nextSeason} ({salesReopenLabel()}). Winter-league picks are live above.
             </div>
           )}
           <h1 className="pov-hero-title">

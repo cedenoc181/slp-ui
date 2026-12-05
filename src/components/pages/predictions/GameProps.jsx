@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import useWinterPredictions from './useWinterPredictions';
+import fairOdds from '../../../data/utils/fairOdds';
 import { doubleheaderLabel, fmtTime as fmtWinterTime } from '../Winter/winterUi';
 import loadingPredictionsIcon from '../../../assets/icons/loading-predictions.png';
 import predictionsService from '../../../data/services/predictionsService';
@@ -1106,13 +1107,14 @@ function SkeletonCard() {
   );
 }
 
-// ─── Winter leagues (admins only) ─────────────────────────────────────────────
+// ─── Winter leagues (premium and admins) ─────────────────────────────────────────────
 // The CBPC moneyline model's picks (LIDOM, LVBP, LMP, LBPRC) drawn exactly like
 // the live MLB board: same cards, LEAN badge, confidence bar and drawer with
 // the Scout AI report. Source: /cbpc/{league}/admin/predictions/moneyline,
-// which answers 403 to anyone but an admin, so callers render this for admins
-// only. Winter markets have no sportsbook lines; the price shown is Kalshi's
-// ask, and the confidence bar is the model's win probability for its pick.
+// for premium and admins. Winter markets have no sportsbook lines; admins see
+// Kalshi's ask (and the Kalshi tab), everyone else the model's fair odds
+// (Kalshi's display terms aren't reviewed; see featureFlags.js). The
+// confidence bar is the model's win probability for its pick.
 
 function winterStatusLabel(g) {
   const s = (g.status || '').toLowerCase();
@@ -1134,17 +1136,20 @@ function WinterLogo({ team, className }) {
 }
 
 function WinterPickCard({ game, isSelected, onSelect }) {
+  const { isAdmin } = useAuth();
   const side = winterPickSide(game);
   const dh = doubleheaderLabel(game);
   const label = winterStatusLabel(game);
   const sideCell = (s) => {
     const t = game[s];
-    const price = kalshiCents(t.kalshi);
+    // Admins: Kalshi's ask. Others: the model's fair odds on the picked side.
+    const fair = !isAdmin && side === s ? fairOdds(game.pick?.win_prob) : null;
+    const price = isAdmin ? kalshiCents(t.kalshi) : fair != null ? (fair > 0 ? `+${fair}` : String(fair)) : null;
     const lean = side === s && <span className="gp-pick-badge">LEAN</span>;
     const parts = [
       <WinterLogo key="logo" team={t} className="gp-card-logo" />,
       <span key="abbr" className="gp-card-abbr">{t.team_abbreviation}</span>,
-      price && <span key="price" className="gp-card-odds" title="Kalshi ask">{price}</span>,
+      price && <span key="price" className="gp-card-odds" title={isAdmin ? 'Kalshi ask' : 'Model fair odds'}>{price}</span>,
     ];
     return (
       <div className={`gp-card-side${s === 'home' ? ' right' : ''}${side === s ? ' is-pick' : ''}`}>
@@ -1265,6 +1270,7 @@ function WinterPredictionsPanel({ game }) {
 
 function WinterDrawer({ game, onClose }) {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const [view, setView] = useState('predictions');
   const [showScout, setShowScout] = useState(false);
   const side = winterPickSide(game);
@@ -1312,7 +1318,9 @@ function WinterDrawer({ game, onClose }) {
               Matchup Detail
             </button>
             <button className={`gp-view-toggle-btn ${view === 'predictions' ? 'active' : ''}`} onClick={() => setView('predictions')}>Predictions</button>
-            <button className={`gp-view-toggle-btn ${view === 'kalshi' ? 'active' : ''}`} onClick={() => setView('kalshi')}>Kalshi</button>
+            {isAdmin && (
+              <button className={`gp-view-toggle-btn ${view === 'kalshi' ? 'active' : ''}`} onClick={() => setView('kalshi')}>Kalshi</button>
+            )}
           </div>
         </div>
 
@@ -1327,7 +1335,7 @@ function WinterDrawer({ game, onClose }) {
         />
 
         <div className="gp-drawer-body">
-          {view === 'predictions' ? <WinterPredictionsPanel game={game} /> : <WinterKalshiTable game={game} />}
+          {view === 'kalshi' && isAdmin ? <WinterKalshiTable game={game} /> : <WinterPredictionsPanel game={game} />}
         </div>
       </div>
     </div>,
@@ -1337,6 +1345,7 @@ function WinterDrawer({ game, onClose }) {
 
 // The winter board on its own (the Predictions overview), drawn like the MLB board.
 export function WinterGameBoard() {
+  const { isAdmin } = useAuth();
   const games = useWinterPredictions(true);
   const [selectedId, setSelectedId] = useState(null);
 
@@ -1367,7 +1376,7 @@ export function WinterGameBoard() {
       <div className="pp-divider">
         <span className="pp-divider-line" />
         <span className="pp-divider-label">
-          {games.length} game{games.length !== 1 ? 's' : ''} · Admin preview · Select a card for the full read
+          {games.length} game{games.length !== 1 ? 's' : ''} · Winter leagues · Select a card for the full read
         </span>
         <span className="pp-divider-line" />
       </div>
@@ -1378,8 +1387,9 @@ export function WinterGameBoard() {
         ))}
       </div>
       <p className="gp-disclaimer">
-        * Model-generated winter-league predictions, visible to admins only. Prices are Kalshi's pregame asks
-        (often illiquid). Please gamble responsibly.
+        {isAdmin
+          ? "* Model-generated winter-league predictions. Admins: prices are Kalshi's pregame asks (often illiquid). Please gamble responsibly."
+          : '* Model-generated winter-league predictions. Odds shown are the model\'s fair price, not a sportsbook line. Please gamble responsibly.'}
       </p>
       {selected && <WinterDrawer game={selected} onClose={close} />}
     </>
@@ -1389,7 +1399,7 @@ export function WinterGameBoard() {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function GameProps() {
-  const { isAdmin, profileLoading } = useAuth();
+  const { isAdmin, isPremium, profileLoading } = useAuth();
   const [games, setGames]           = useState([]);
   const [loading, setLoading]       = useState(true);
   const [selectedId, setSelectedId] = useState(null);
@@ -1398,8 +1408,8 @@ export default function GameProps() {
   // `lockedAt` + `noEdgeReason` disambiguate an empty picks[]: see earlyState().
   const [earlyMeta, setEarlyMeta]   = useState({ lockedAt: null, noEdgeReason: null });
   const [openPick, setOpenPick]     = useState(null);  // War Room drawer
-  // Admins only: the winter leagues' model picks join the same grid.
-  const winterGames = useWinterPredictions(!!isAdmin);
+  // Premium and admins: the winter leagues' model picks join the same grid.
+  const winterGames = useWinterPredictions(!!isPremium);
   const [winterSelectedId, setWinterSelectedId] = useState(null);
   const winterSelected = winterGames?.find(g => g.game_pk === winterSelectedId) ?? null;
   const closeWinter = useCallback(() => setWinterSelectedId(null), []);
@@ -1536,7 +1546,7 @@ export default function GameProps() {
         )}
 
         {/* Card grid */}
-        {loading || profileLoading || (isAdmin && winterGames === null) ? (
+        {loading || profileLoading || (isPremium && winterGames === null) ? (
           <>
             <div className="gp-loading-banner">
               <span className="gp-loading-spinner" />
@@ -1576,7 +1586,7 @@ export default function GameProps() {
                   />
                 );
               })}
-              {/* Admins: winter-league games (LIDOM, LVBP, LMP, LBPRC) after MLB's. */}
+              {/* Premium and admins: winter-league games (LIDOM, LVBP, LMP, LBPRC) after MLB's. */}
               {(winterGames ?? []).map(g => (
                 <WinterPickCard key={`w-${g.game_pk}`} game={g} isSelected={winterSelectedId === g.game_pk}
                   onSelect={() => setWinterSelectedId(prev => (prev === g.game_pk ? null : g.game_pk))} />
