@@ -355,8 +355,8 @@ export default function ScoutDesk() {
   const [openPlay, setOpenPlay] = useState(null);
   const [trackedIds, setTrackedIds] = useState({});
   const [toast, setToast] = useState(null);
-  // War Room updates for the record calendar: loaded once with the page.
-  const mlbUpdates = useWarRoomUpdates(CHANGELOG_AREAS.mlb);
+  // War Room updates for the record calendar (admins only): loaded once with the page.
+  const mlbUpdates = useWarRoomUpdates(CHANGELOG_AREAS.mlb, !!isAdmin);
   // MLB / Winter filter (?league=winter). Winter (the CBPC board) is for
   // premium and admins; with no choice in the URL it leads in the MLB offseason.
   const [params, setParams] = useSearchParams();

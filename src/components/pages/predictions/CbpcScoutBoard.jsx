@@ -419,8 +419,8 @@ export function CbpcBoard() {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
   const location = useLocation();
-  // War Room updates for the record calendar: loaded once with the board.
-  const cbpcUpdates = useWarRoomUpdates(CHANGELOG_AREAS.cbpc);
+  // War Room updates for the record calendar (admins only): loaded once with the board.
+  const cbpcUpdates = useWarRoomUpdates(CHANGELOG_AREAS.cbpc, !!isAdmin);
   // Always today's board: past days live in the daily log (no date picker).
   const date = etToday();
   const [state, setState] = useState({ data: null, error: null, busy: true });

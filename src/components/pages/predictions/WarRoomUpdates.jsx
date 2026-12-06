@@ -9,8 +9,9 @@ import { getChangelog } from '../../../data/services/modelChangelogService';
   useWarRoomUpdates(area) loads the area's change log once and groups it by
   changedOn ("YYYY-MM-DD", matched to a cell as a plain string, never through
   a Date, so no timezone can move it a day). A failure or an empty list means
-  no highlights, never an error. Non-admins get an empty list from the API
-  for now; nothing is checked client-side.
+  no highlights, never an error. Admins only: callers pass enabled = isAdmin,
+  and nothing is fetched or shown for anyone else (the API also returns an
+  empty list to non-admins).
 
   <UpdateDay> wraps a calendar cell: a green ring on the cell (the calendar
   already tints winning days green, so no fill), a corner dot with the count
@@ -22,9 +23,10 @@ import { getChangelog } from '../../../data/services/modelChangelogService';
   The calendar owns which day's tooltip is open (openKey), so only one shows.
 */
 
-export function useWarRoomUpdates(area) {
+export function useWarRoomUpdates(area, enabled = false) {
   const [byDate, setByDate] = useState(() => new Map());
   useEffect(() => {
+    if (!enabled) { setByDate(new Map()); return undefined; }
     let alive = true;
     getChangelog(area).then(entries => {
       if (!alive) return;
@@ -38,7 +40,7 @@ export function useWarRoomUpdates(area) {
       setByDate(map);
     });
     return () => { alive = false; };
-  }, [area]);
+  }, [area, enabled]);
   return byDate;
 }
 
