@@ -4,6 +4,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { buildScoutDesk, getScoutDeskPerformance, buildAutopsy, toPct } from '../../../data/services/scoutDesk';
 import { WarRoom, CONSENSUS_META, isGame, toDrawerPlay, fmtOdds, plCls, fmtUnits } from './ScoutWarRoom';
 import { CbpcBoard } from './CbpcScoutBoard';
+import { UpdateDay, updatesAriaLabel, useWarRoomUpdates } from './WarRoomUpdates';
+import { CHANGELOG_AREAS } from '../../../data/services/modelChangelogService';
 import { SHOW_AUDIT_SUMMARY } from '../../../data/constants/featureFlags';
 import { OFFSEASON, isOffseason, salesReopenLabel } from '../../../data/constants/salesWindow';
 import betLibraryService from '../../../data/services/betLibraryService';
@@ -150,8 +152,10 @@ function DayPicks({ picks, onOpenPlay }) {
 
 const WEEK_SIZE = 7;
 
-function TrackCalendar({ days, onOpenPlay }) {
+function TrackCalendar({ days, onOpenPlay, updates }) {
   // Parse + sort day-entries ascending; retain any unparseable ones as a fallback.
+  // War Room update days without a record join as empty days, from the first
+  // graded day through today (updates outside that span are ignored).
   const { parsed, unplaced } = useMemo(() => {
     const list = []; const extra = [];
     (days || []).forEach((d) => {
@@ -159,9 +163,17 @@ function TrackCalendar({ days, onOpenPlay }) {
       if (!dt) { extra.push(d); return; }
       list.push({ ...d, _dt: dt, _key: dateKey(dt) });
     });
+    const have = new Set(list.map(d => d._key));
+    const first = list.reduce((m, d) => (m == null || d._key < m ? d._key : m), null);
+    const today = dateKey(new Date());
+    (updates ? [...updates.keys()] : []).forEach((key) => {
+      if (have.has(key) || key > today || (first != null && key < first)) return;
+      list.push({ date: key, record: null, unitsPnl: null, picks: [], _dt: parseDayDate(key), _key: key, _updateOnly: true });
+    });
     list.sort((a, b) => a._dt - b._dt);
     return { parsed: list, unplaced: extra };
-  }, [days]);
+  }, [days, updates]);
+  const [openKey, setOpenKey] = useState(null); // the War Room update tooltip showing
 
   const total = parsed.length;
   const [weekOffset, setWeekOffset] = useState(0);   // 0 = most recent 7 days
@@ -193,12 +205,14 @@ function TrackCalendar({ days, onOpenPlay }) {
       <div className="sd-week-strip">
         {windowDays.map((d) => {
           const u = d.unitsPnl;
-          const tint = u > 0 ? 'win' : u < 0 ? 'loss' : 'even';
-          return (
+          const tint = d._updateOnly ? 'none' : u > 0 ? 'win' : u < 0 ? 'loss' : 'even';
+          const ups = updates?.get(d._key);
+          const cell = (
             <button
               key={d._key}
-              className={`sd-week-box sd-cal-cell--${tint}${activeKey === d._key ? ' sd-cal-cell--sel' : ''}`}
-              onClick={() => setSelected(d._key)}
+              className={`sd-week-box sd-cal-cell--${tint}${activeKey === d._key ? ' sd-cal-cell--sel' : ''}${ups ? ' sd-cal-cell--update' : ''}`}
+              aria-label={ups ? `${updatesAriaLabel(d._key, ups.length)}. Record ${recordStr(d.record)}` : undefined}
+              onClick={() => { setSelected(d._key); setOpenKey(k => (k === d._key ? k : null)); }}
             >
               <span className="sd-week-dow">{shortDow(d._dt)}</span>
               <span className="sd-week-date">{monthDay(d._dt)}</span>
@@ -206,6 +220,9 @@ function TrackCalendar({ days, onOpenPlay }) {
               {u != null && <span className={`sd-cal-u ${plCls(u)}`}>{fmtUnits(u)}</span>}
             </button>
           );
+          return ups ? (
+            <UpdateDay key={d._key} dateKey={d._key} entries={ups} openKey={openKey} setOpenKey={setOpenKey}>{cell}</UpdateDay>
+          ) : cell;
         })}
         {windowDays.length === 0 && <div className="sd-muted sd-cal-nopicks">No graded days yet.</div>}
       </div>
@@ -240,7 +257,7 @@ function TrackCalendar({ days, onOpenPlay }) {
   );
 }
 
-function TrackRecord({ perf, onOpenPlay }) {
+function TrackRecord({ perf, onOpenPlay, updates }) {
   if (!perf?.summary) return null;
   const s = perf.summary;
   const win = toPct(s.winPct);
@@ -273,7 +290,7 @@ function TrackRecord({ perf, onOpenPlay }) {
             <span className="sd-record-daily-title">Daily log</span>
             <span className="sd-muted">{days.length} days</span>
           </div>
-          <TrackCalendar days={days} onOpenPlay={onOpenPlay} />
+          <TrackCalendar days={days} onOpenPlay={onOpenPlay} updates={updates} />
         </div>
       )}
     </div>
@@ -338,6 +355,8 @@ export default function ScoutDesk() {
   const [openPlay, setOpenPlay] = useState(null);
   const [trackedIds, setTrackedIds] = useState({});
   const [toast, setToast] = useState(null);
+  // War Room updates for the record calendar: loaded once with the page.
+  const mlbUpdates = useWarRoomUpdates(CHANGELOG_AREAS.mlb);
   // MLB / Winter filter (?league=winter). Winter (the CBPC board) is for
   // premium and admins; with no choice in the URL it leads in the MLB offseason.
   const [params, setParams] = useSearchParams();
@@ -495,7 +514,7 @@ export default function ScoutDesk() {
             board, so they render even while picks are pending or errored. */}
         {!winter && !busy && (
           <>
-            <TrackRecord perf={perf} onOpenPlay={setOpenPlay} />
+            <TrackRecord perf={perf} onOpenPlay={setOpenPlay} updates={mlbUpdates} />
             <Autopsy data={autopsy} />
           </>
         )}

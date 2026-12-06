@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import cbpcAdminService from '../../../data/services/cbpcAdminService';
 import { toPct } from '../../../data/services/scoutDesk';
 import fairOdds from '../../../data/utils/fairOdds';
 import { useAuth } from '../../../context/AuthContext';
+import { UpdateDay, updatesAriaLabel, useWarRoomUpdates } from './WarRoomUpdates';
+import { CHANGELOG_AREAS } from '../../../data/services/modelChangelogService';
 import { DrawerShell, AnalystPanel, ConvictionDots, fmtOdds, plCls, fmtUnits, teamName as mlbTeamName } from './ScoutWarRoom';
 import profitAndLossIcon from '../../../assets/icons/profit-and-loss.png';
 import '../../../styles/predictions-page-styling/cbpc-scout-desk.css';
@@ -307,11 +309,24 @@ function daySummary(picks) {
   return { won, lost, pending, units };
 }
 
-function DailyLog({ onOpen }) {
+function DailyLog({ onOpen, updates }) {
   const today = etToday();
   const [weekEnd, setWeekEnd] = useState(today);
-  const [days, setDays] = useState(null);
+  const [boardDays, setDays] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [openKey, setOpenKey] = useState(null); // the War Room update tooltip showing
+
+  // Days with a board, plus War Room update days in this week that had no
+  // board (an empty day, still highlighted). Updates outside the week are ignored.
+  const days = useMemo(() => {
+    if (!boardDays) return null;
+    const start = shiftDate(weekEnd, -(WEEK - 1));
+    const have = new Set(boardDays.map(d => d.date));
+    const extra = (updates ? [...updates.keys()] : [])
+      .filter(k => k >= start && k <= weekEnd && !have.has(k))
+      .map(k => ({ date: k, picks: [], won: 0, lost: 0, pending: 0, units: null, noBoard: true }));
+    return [...boardDays, ...extra].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }, [boardDays, updates, weekEnd]);
 
   useEffect(() => {
     let alive = true;
@@ -336,7 +351,7 @@ function DailyLog({ onOpen }) {
     <div className="sd-record-daily">
       <div className="sd-record-daily-head">
         <span className="sd-record-daily-title">Daily log</span>
-        <span className="sd-muted">{days ? `${days.length} day${days.length === 1 ? '' : 's'} with a board` : 'Loading…'}</span>
+        <span className="sd-muted">{boardDays ? `${boardDays.length} day${boardDays.length === 1 ? '' : 's'} with a board` : 'Loading…'}</span>
       </div>
       <div className="sd-cal">
         <div className="sd-cal-head">
@@ -347,15 +362,25 @@ function DailyLog({ onOpen }) {
 
         <div className="sd-week-strip">
           {(days || []).map(d => {
-            const tint = d.units > 0 ? 'win' : d.units < 0 ? 'loss' : 'even';
-            return (
-              <button key={d.date} className={`sd-week-box sd-cal-cell--${tint}${selected === d.date ? ' sd-cal-cell--sel' : ''}`} onClick={() => setSelected(d.date)}>
+            const tint = d.noBoard ? 'none' : d.units > 0 ? 'win' : d.units < 0 ? 'loss' : 'even';
+            const ups = updates?.get(d.date);
+            const rec = d.noBoard ? '—' : `${d.won}-${d.lost}${d.pending ? ` · ${d.pending}p` : ''}`;
+            const cell = (
+              <button
+                key={d.date}
+                className={`sd-week-box sd-cal-cell--${tint}${selected === d.date ? ' sd-cal-cell--sel' : ''}${ups ? ' sd-cal-cell--update' : ''}`}
+                aria-label={ups ? `${updatesAriaLabel(d.date, ups.length)}. ${d.noBoard ? 'No board' : `Record ${d.won}-${d.lost}`}` : undefined}
+                onClick={() => { setSelected(d.date); setOpenKey(k => (k === d.date ? k : null)); }}
+              >
                 <span className="sd-week-dow">{shortDow(d.date)}</span>
                 <span className="sd-week-date">{monthDay(d.date)}</span>
-                <span className="sd-cal-rec">{d.won}-{d.lost}{d.pending ? ` · ${d.pending}p` : ''}</span>
+                <span className="sd-cal-rec">{rec}</span>
                 {d.units != null && <span className={`sd-cal-u ${plCls(d.units)}`}>{fmtUnits(d.units)}</span>}
               </button>
             );
+            return ups ? (
+              <UpdateDay key={d.date} dateKey={d.date} entries={ups} openKey={openKey} setOpenKey={setOpenKey}>{cell}</UpdateDay>
+            ) : cell;
           })}
           {days && days.length === 0 && <div className="sd-muted sd-cal-nopicks">No CBPC boards this week.</div>}
         </div>
@@ -364,10 +389,10 @@ function DailyLog({ onOpen }) {
           <div className="sd-cal-detail">
             <div className="sd-cal-detail-head">
               <span className="sd-cal-detail-date">{longDate(sel.date)}</span>
-              <span className="sd-muted">{sel.won}-{sel.lost}{sel.pending ? ` · ${sel.pending} pending` : ''}</span>
+              <span className="sd-muted">{sel.noBoard ? 'No board' : `${sel.won}-${sel.lost}${sel.pending ? ` · ${sel.pending} pending` : ''}`}</span>
               {sel.units != null && <span className={`sd-day-u ${plCls(sel.units)}`}>{fmtUnits(sel.units)}</span>}
             </div>
-            {sel.picks.length === 0 ? <div className="sd-muted sd-cal-nopicks">No picks on this board.</div> : sel.picks.map((p, j) => {
+            {sel.picks.length === 0 ? <div className="sd-muted sd-cal-nopicks">{sel.noBoard ? 'No CBPC board this day.' : 'No picks on this board.'}</div> : sel.picks.map((p, j) => {
               const r = readResult(p);
               const st = r?.status || 'pending';
               const score = r?.homeScore != null && r?.awayScore != null ? `${teamAbbr(p.away)} ${r.awayScore} · ${teamAbbr(p.home)} ${r.homeScore}` : null;
@@ -394,6 +419,8 @@ export function CbpcBoard() {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
   const location = useLocation();
+  // War Room updates for the record calendar: loaded once with the board.
+  const cbpcUpdates = useWarRoomUpdates(CHANGELOG_AREAS.cbpc);
   // Always today's board: past days live in the daily log (no date picker).
   const date = etToday();
   const [state, setState] = useState({ data: null, error: null, busy: true });
@@ -466,7 +493,7 @@ export function CbpcBoard() {
 
       {/* Season record under the day's picks, with the daily log inside it. */}
       <RecordStrip record={data?.record} season={data?.season}>
-        <DailyLog onOpen={setOpenPlay} />
+        <DailyLog onOpen={setOpenPlay} updates={cbpcUpdates} />
       </RecordStrip>
 
       {openPlay && <CbpcWarRoom play={openPlay} onClose={closeDrawer} showMarket={isAdmin} />}
