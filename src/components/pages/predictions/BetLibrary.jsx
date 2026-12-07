@@ -7,7 +7,7 @@ import predictionsService from '../../../data/services/predictionsService';
 import scheduleService from '../../../data/services/scheduleService';
 import gamesService from '../../../data/services/gamesService';
 import { buildMatchupCandidates, buildWinterCandidates } from '../../../data/services/matchupBets';
-import cbpcService from '../../../data/services/cbpcService';
+import cbpcService, { getTradableKalshi } from '../../../data/services/cbpcService';
 import cbpcAdminService from '../../../data/services/cbpcAdminService';
 import { CBPC_LEAGUES, CBPC_SLUGS } from '../../../data/constants/cbpcConstants';
 import { isGameFinal, gameStartEpoch } from '../../../data/services/betGrader';
@@ -120,7 +120,7 @@ const EMPTY_FORM = {
 const winterStart = (g) => (g.start_time_tbd ? null : (Date.parse(g.game_datetime_utc) || null));
 
 function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMatchups = [], winterById = {} }) {
-  const { isPremium, isAdmin } = useAuth();
+  const { isPremium } = useAuth();
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [matchupMode, setMatchupMode] = useState(matchups.length || winterMatchups.length ? 'select' : 'custom');
@@ -139,7 +139,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMat
   const onMatchupSelect = (e) => {
     const val = e.target.value;
     // Changing the matchup invalidates everything below it — clear the prior game's data.
-    const cleared = { selection: '', odds: '', modelProb: '', ev: '', confidence: '', scoutPrompt: '', isFade: false, gradeMeta: null };
+    const cleared = { selection: '', odds: '', modelProb: '', ev: '', confidence: '', scoutPrompt: '', isFade: false, gradeMeta: null, oddsNote: null };
     setSelTyping(false);
     setSelOpen(false);
     if (val === '__custom') {
@@ -161,14 +161,18 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMat
     let cancelled = false;
     setCandLoading(true);
     // Winter game: both moneylines, with the Scout AI report's side flagged.
+    // Kalshi's tradable price pre-fills the odds for premium users and admins.
     const wg = winterById[form.gamePk];
     if (wg) {
       const hasModel = isPremium && wg.slug !== 'cs';
-      (hasModel ? cbpcAdminService.getMoneyline(wg.slug, wg.date).catch(() => null) : Promise.resolve(null))
-        .then(data => {
+      Promise.all([
+        hasModel ? cbpcAdminService.getMoneyline(wg.slug, wg.date).catch(() => null) : Promise.resolve(null),
+        isPremium ? getTradableKalshi(wg.slug, wg.game_pk) : Promise.resolve(null),
+      ])
+        .then(([data, kalshi]) => {
           if (cancelled) return;
           const prediction = (data?.games || []).find(x => String(x.game_pk) === String(wg.game_pk)) || null;
-          setCandidates(buildWinterCandidates({ game: wg, prediction, showMarket: isAdmin }));
+          setCandidates(buildWinterCandidates({ game: wg, prediction, kalshi }));
           setCandLoading(false);
           setSelOpen(true);
         });
@@ -189,7 +193,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMat
       setCandLoading(false);
     });
     return () => { cancelled = true; };
-  }, [form.gamePk, gamesById, winterById, isPremium, isAdmin]);
+  }, [form.gamePk, gamesById, winterById, isPremium]);
 
   const selQuery = form.selection.trim().toLowerCase();
   // Scope suggestions to the chosen market, then narrow by the typed query.
@@ -218,6 +222,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMat
       // Muted (0) confidence means this side fades Scout AI's recommendation
       isFade:      c.scoutConfidence === 0,
       gradeMeta:   c.grade ?? null,
+      oddsNote:    c.oddsNote ?? null,
     }));
     setSelTyping(false);
     setSelOpen(false);
@@ -375,7 +380,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMat
                 className="bl-input"
                 placeholder={winterGame ? 'Pick a team…' : form.gamePk != null ? 'Type a team, pitcher, or batter…' : 'Boston Red Sox ML · Over 7.5 · Skubal Over 6.5 K'}
                 value={form.selection}
-                onChange={(e) => { setForm(f => ({ ...f, selection: e.target.value, isFade: false, gradeMeta: null })); setSelTyping(true); setSelOpen(true); }}
+                onChange={(e) => { setForm(f => ({ ...f, selection: e.target.value, isFade: false, gradeMeta: null, oddsNote: null })); setSelTyping(true); setSelOpen(true); }}
                 onFocus={() => setSelOpen(true)}
                 onBlur={() => setTimeout(() => setSelOpen(false), 130)}
                 autoComplete="off"
@@ -445,7 +450,9 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMat
               />
               {needOdds && form.odds === '' && (
                 <span className="bl-field-hint bl-field-hint--warn">
-                  {winterGame ? 'No tradable price to pre-fill. Enter the price you got.' : 'Enter the price you got.'}
+                  {form.oddsNote === 'placeholder'
+                    ? 'Kalshi only has a placeholder quote for this team (no trades). Enter the price you got.'
+                    : winterGame ? 'No tradable Kalshi price to pre-fill. Enter the price you got.' : 'Enter the price you got.'}
                 </span>
               )}
             </div>

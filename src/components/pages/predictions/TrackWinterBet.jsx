@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import betLibraryService, { unitProfit, CORR_LABEL } from '../../../data/services/betLibraryService';
+import { getTradableKalshi } from '../../../data/services/cbpcService';
 import '../../../styles/predictions-page-styling/bet-library.css';
 
 /*
@@ -19,17 +20,18 @@ import '../../../styles/predictions-page-styling/bet-library.css';
   Only today's games (ET) can be tracked: for any other day the button
   doesn't render. The game's day is game.date, else its first pitch in ET.
 
-  Odds: pre-filled only with a tradable Kalshi price (as American odds) when
-  the caller passes one; otherwise the field starts empty and the user must
-  type the price they actually got. Never defaults to -110. Kalshi prices are
-  admin-only, so callers pass `kalshi` only for admins.
+  Odds: for premium users and admins, pre-filled with Kalshi's tradable price
+  (as American odds), loaded on open from /cbpc/{league}/games/kalshi unless
+  the caller passes `kalshi`. A placeholder quote (no trades) never pre-fills;
+  the hint says so. Otherwise the field starts empty and the user types the
+  price they actually got. Never defaults to -110. Free users: no pre-fill.
 
   Props:
     game: { league: 'lidom' | 'LIDOM', gamePk, date (YYYY-MM-DD), startUtc (ISO | null), tbd,
             home: { id, abbr, name }, away: { id, abbr, name } }
     side: 'home' | 'away' (the preselected side; the user can switch)
     kalshi: { home: number|null, away: number|null } American odds, optional
-    loadKalshi: async () => ({ home, away }), optional (fetched on open)
+            (e.g. Market Watch, which already has the tradable price)
     modelProb: { home: 0-1, away: 0-1 }, optional
     scoutPrompt, confidence (0-5), optional
     label: button text (default "Track bet"), className: button class
@@ -41,6 +43,12 @@ function fmtAmerican(n) {
   return v > 0 ? `+${v}` : String(v);
 }
 
+// Why a side has no pre-filled price.
+const NOTE_HINT = {
+  placeholder: 'Kalshi only has a placeholder quote for this team (no trades). Enter the price you got.',
+  none: 'No Kalshi price for this team. Enter the price you got.',
+};
+
 function TrackDialog({ game, side: initialSide, kalshi, loadKalshi, modelProb, scoutPrompt, confidence, onClose, onSaved }) {
   const [side, setSide] = useState(initialSide || 'home');
   const [correlation, setCorrelation] = useState('taken');
@@ -50,7 +58,7 @@ function TrackDialog({ game, side: initialSide, kalshi, loadKalshi, modelProb, s
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  // Optional Kalshi fetch (e.g. the winter game page, admins only).
+  // Kalshi's tradable price, fetched on open (premium and admins).
   useEffect(() => {
     if (!loadKalshi) return undefined;
     let alive = true;
@@ -80,6 +88,7 @@ function TrackDialog({ game, side: initialSide, kalshi, loadKalshi, modelProb, s
   const prob = modelProb?.[side];
   const evPct = prob != null && oddsValid ? Math.round(((prob * unitProfit(n)) - (1 - prob)) * 1000) / 10 : null;
   const fromKalshi = !touched && prices?.[side] != null && fmtAmerican(prices[side]) === odds;
+  const noPriceHint = !fromKalshi && !touched && !odds ? NOTE_HINT[prices?.note?.[side]] : null;
   const leagueCode = String(game.league || '').toUpperCase();
 
   const submit = async () => {
@@ -157,7 +166,7 @@ function TrackDialog({ game, side: initialSide, kalshi, loadKalshi, modelProb, s
             <span className="bl-field-hint">
               {fromKalshi
                 ? 'Pre-filled with the tradable Kalshi price. Change it to the price you actually got.'
-                : 'Enter the price you actually got. Required.'}
+                : noPriceHint || 'Enter the price you actually got. Required.'}
             </span>
           </div>
 
@@ -191,7 +200,7 @@ export function gameDay(game) {
 }
 
 export default function TrackWinterBet({ label = 'Track bet', className = 'bl-btn ghost', ...props }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isPremium } = useAuth();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(null); // 'taken' | 'watchlist' once saved
   if (!isAuthenticated || !props.game?.gamePk || !props.game.home || !props.game.away) return null;
@@ -214,7 +223,15 @@ export default function TrackWinterBet({ label = 'Track bet', className = 'bl-bt
       >
         {label}
       </button>
-      {open && <TrackDialog {...props} onClose={() => setOpen(false)} onSaved={(c) => { setOpen(false); setDone(c); }} />}
+      {open && (
+        <TrackDialog
+          {...props}
+          // Premium and admins get Kalshi's tradable price unless the caller has it already.
+          loadKalshi={isPremium && !props.kalshi ? () => getTradableKalshi(props.game.league, props.game.gamePk) : undefined}
+          onClose={() => setOpen(false)}
+          onSaved={(c) => { setOpen(false); setDone(c); }}
+        />
+      )}
     </>
   );
 }

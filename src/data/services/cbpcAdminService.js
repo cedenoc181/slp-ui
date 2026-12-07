@@ -3,12 +3,12 @@ import { getAccessToken } from './userAuthService';
 
 /*
   Winter-league (CBPC) moneyline model routes. Every call sends the user's
-  bearer token. Admins get everything; premium reads the moneyline picks and
-  the Scout Desk board (Game Props, Predictions overview, Scout Desk, Terminal),
-  and the Terminal's "Today's Top Pick" card reads the board for every user,
-  trimmed by the server for free users (top pick + hiddenCount). Kalshi's
-  prices are admins only (featureFlags.js). Performance and the admin Winter
-  Moneyline page (/admin/winter-moneyline) stay admins only.
+  bearer token. Winter leagues are free (MLB is premium): any signed-in user
+  reads the day's moneyline predictions, the winter War Room board and the
+  Scout AI reports. The War Room and reports responses carry
+  `upsell` and `marketNote` (WinterUpsell.jsx). Kalshi's
+  prices are admins only (featureFlags.js). Graded performance and the admin
+  Winter Moneyline page (/admin/winter-moneyline) stay admins only.
 
   Responses are cached for at most 5 minutes; refresh({ fresh: true }) skips
   the cache. Errors keep their HTTP status (401 → send to login, 403 → this
@@ -68,6 +68,15 @@ const cbpcAdminService = {
    */
   getScoutDeskBoard: (date, opts) =>
     get(`/api/v1/predictions/scout-desk/cbpc/board${qs({ date })}`, opts),
+  /**
+   * Scout AI reports for one winter league's games (league lidom|lvbp|lmp|lbprc,
+   * date YYYY-MM-DD ET). Free for any signed-in user.
+   * → { league, date, games[], upsell, marketNote }; each game is
+   * { game_pk, first_pitch, status, home, away, report, pick, generated_at, result }.
+   * Reports appear about 4 hours before first pitch, so later games may be missing.
+   */
+  getScoutReports: (league, date, opts) =>
+    get(`/api/v1/predictions/scout-desk/cbpc/${league}/scout-reports${qs({ date })}`, opts),
 };
 
 export default cbpcAdminService;

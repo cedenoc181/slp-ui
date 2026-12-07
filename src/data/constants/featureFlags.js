@@ -27,5 +27,8 @@ export const SHOW_ANALYTICS_LAB = false;
 // displaying / redistributing market data haven't been reviewed, so this is
 // OFF by default and, even when ON, renders only for admins (no request is
 // made otherwise). Turn on with REACT_APP_KALSHI_CBPC_PRICES=true at build
-// time. Never show these numbers on public, paid, shared or SEO content.
+// time. Never show these numbers on public, shared or SEO content.
+// Exception (decided Dec 7, 2026): a premium user's "Track bet" dialog may
+// pre-fill the odds with Kalshi's *tradable* price (getTradableKalshi in
+// cbpcService), independent of this flag. Placeholder quotes are never used.
 export const KALSHI_CBPC_PRICES = process.env.REACT_APP_KALSHI_CBPC_PRICES === 'true';

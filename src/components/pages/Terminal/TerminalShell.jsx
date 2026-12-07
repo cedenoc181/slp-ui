@@ -48,14 +48,14 @@ const PAGES = [
   // Opens the props boards (Game / Pitcher / Batter), not the /predictions overview.
   { id: 'predictions', label: 'Predictions',      icon: 'chart',  to: '/predictions/games',         match: ['/predictions'] },
   { id: 'warroom',     label: 'War Room',         icon: 'target', to: '/predictions/scout-desk',    match: ['/predictions/scout-desk'] },
+  // Sits with the War Room and Predictions. Admins only (hidden from the rail and the palette for everyone else).
+  { id: 'marketwatch', label: 'Market Watch',     icon: 'pulse',  to: '/market-watch',              match: ['/market-watch'], admin: true },
   { id: 'ledger',      label: 'Trust Ledger',     icon: 'bar',    to: '/predictions/trust-ledger',  match: ['/predictions/trust-ledger'] },
   { id: 'library',     label: 'Bet Library',      icon: 'dollar', to: '/predictions/bet-library',   match: ['/predictions/bet-library'] },
   { id: 'schedule',    label: 'Schedule',         icon: 'cal',    to: '/schedule',                  match: ['/schedule'] },
   { id: 'standings',   label: 'Standings',        icon: 'list',   to: '/standings',                 match: ['/standings'] },
   { id: 'teams',       label: 'Team Analytics',   icon: 'shield', to: '/team-analytics',            match: ['/team-analytics'] },
   { id: 'players',     label: 'Player Analytics', icon: 'user',   to: '/player-analytics',          match: ['/player-analytics', '/player/'] },
-  // Admins only (hidden from the rail and the palette for everyone else).
-  { id: 'marketwatch', label: 'Market Watch',     icon: 'pulse',  to: '/market-watch',              match: ['/market-watch'], admin: true },
   { id: 'settings',    label: 'Account Settings', icon: 'gear',   to: '/account/settings',          match: ['/account', '/upgrade'], bottom: true },
 ];
 

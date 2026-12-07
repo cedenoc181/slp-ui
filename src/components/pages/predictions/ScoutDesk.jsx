@@ -4,6 +4,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { buildScoutDesk, getScoutDeskPerformance, buildAutopsy, toPct } from '../../../data/services/scoutDesk';
 import { WarRoom, CONSENSUS_META, isGame, toDrawerPlay, fmtOdds, plCls, fmtUnits } from './ScoutWarRoom';
 import { CbpcBoard } from './CbpcScoutBoard';
+import { TierTag } from '../../WinterUpsell';
 import { UpdateDay, updatesAriaLabel, useWarRoomUpdates } from './WarRoomUpdates';
 import { CHANGELOG_AREAS } from '../../../data/services/modelChangelogService';
 import { SHOW_AUDIT_SUMMARY } from '../../../data/constants/featureFlags';
@@ -357,21 +358,26 @@ export default function ScoutDesk() {
   const [toast, setToast] = useState(null);
   // War Room updates for the record calendar (admins only): loaded once with the page.
   const mlbUpdates = useWarRoomUpdates(CHANGELOG_AREAS.mlb, !!isAdmin);
-  // MLB / Winter filter (?league=winter). Winter (the CBPC board) is for
-  // premium and admins; with no choice in the URL it leads in the MLB offseason.
+  // MLB / Winter filter (?league=winter). Winter (the CBPC board) is free for
+  // any signed-in user; MLB is premium, so free users always get Winter (the
+  // MLB tab sends them to upgrade). Premium leads with Winter in the MLB offseason.
   const [params, setParams] = useSearchParams();
   const leagueParam = params.get('league');
-  const winter = !!isPremium && (leagueParam === 'winter' || (leagueParam == null && isOffseason()));
-  const setLeague = (league) => setParams({ league }, { replace: true });
+  const winter = !isPremium || leagueParam === 'winter' || (leagueParam == null && isOffseason());
+  const setLeague = (league) => {
+    if (league === 'mlb' && !isPremium) { navigate('/upgrade'); return; }
+    setParams({ league }, { replace: true });
+  };
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
   useEffect(() => {
     if (loading) return;
-    if (!isAuthenticated) { navigate('/account', { state: { from: { pathname: '/predictions/scout-desk' } } }); return; }
-    if (!isPremium) navigate('/predictions');
-  }, [loading, isAuthenticated, isPremium, navigate]);
+    if (!isAuthenticated) navigate('/account', { state: { from: { pathname: '/predictions/scout-desk' } } });
+  }, [loading, isAuthenticated, navigate]);
 
   const loadDesk = useCallback(() => {
+    // The MLB desk, its track record and the autopsy are premium.
+    if (!isPremium) { setBusy(false); return; }
     setBusy(true);
     // Track record (the desk's graded history) and the Bet Autopsy (the user's
     // own tracked bets) are independent of whether today's board is released —
@@ -394,8 +400,8 @@ export default function ScoutDesk() {
         }
       })
       .finally(() => setBusy(false));
-  }, []);
-  useEffect(() => { loadDesk(); }, [loadDesk]);
+  }, [isPremium]);
+  useEffect(() => { if (!loading) loadDesk(); }, [loading, loadDesk]);
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(null), 2600); };
 
@@ -431,7 +437,7 @@ export default function ScoutDesk() {
     } catch { /* no-op */ }
   }, [navigate]);
 
-  if (loading || !isAuthenticated || !isPremium) return null;
+  if (loading || !isAuthenticated) return null;
 
   return (
     <div className="predictions-page">
@@ -460,12 +466,14 @@ export default function ScoutDesk() {
           )}
         </div>
 
-        {isPremium && (
-          <div className="sd-league-filter" role="tablist" aria-label="League">
-            <button type="button" role="tab" aria-selected={!winter} className={`sd-league-btn${!winter ? ' active' : ''}`} onClick={() => setLeague('mlb')}>MLB</button>
-            <button type="button" role="tab" aria-selected={winter} className={`sd-league-btn${winter ? ' active' : ''}`} onClick={() => setLeague('winter')}>Winter</button>
-          </div>
-        )}
+        <div className="sd-league-filter" role="tablist" aria-label="League">
+          <button type="button" role="tab" aria-selected={!winter} className={`sd-league-btn${!winter ? ' active' : ''}`} onClick={() => setLeague('mlb')}>
+            MLB<TierTag tier="premium" />
+          </button>
+          <button type="button" role="tab" aria-selected={winter} className={`sd-league-btn${winter ? ' active' : ''}`} onClick={() => setLeague('winter')}>
+            Winter<TierTag tier="free" />
+          </button>
+        </div>
 
         {winter ? (
           <CbpcBoard />

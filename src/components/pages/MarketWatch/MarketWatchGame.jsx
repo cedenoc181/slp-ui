@@ -399,10 +399,6 @@ export default function MarketWatchGame({ sport = 'mlb' }) {
                     away: { id: data.away?.teamId, abbr: data.away?.abbreviation, name: data.away?.teamName },
                   }}
                   side={side || 'home'}
-                  kalshi={{
-                    home: data.books?.kalshi?.moneyline?.home?.price ?? null,
-                    away: data.books?.kalshi?.moneyline?.away?.price ?? null,
-                  }}
                   modelProb={latestRun?.markets?.moneyline?.home?.probability != null ? {
                     home: latestRun.markets.moneyline.home.probability,
                     away: latestRun.markets.moneyline.away?.probability ?? 1 - latestRun.markets.moneyline.home.probability,

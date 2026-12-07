@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import useWinterPredictions from './useWinterPredictions';
+import { useWinterPredictionsState } from './useWinterPredictions';
 import fairOdds from '../../../data/utils/fairOdds';
 import { doubleheaderLabel, fmtTime as fmtWinterTime } from '../Winter/winterUi';
 import loadingPredictionsIcon from '../../../assets/icons/loading-predictions.png';
@@ -13,6 +13,7 @@ import { getTeamById } from '../../../data/constants/apiConstants';
 import ScoutAiButton from '../Stats/mlb-schedule/components/ScoutAiButton';
 import ScoutAiModal  from '../Stats/mlb-schedule/components/ScoutAiModal';
 import PredictionsNav from './PredictionsNav';
+import { WinterUpsell, MarketNote, TierTag } from '../../WinterUpsell';
 import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/game-props.css';
 import '../../../styles/stats-page-styling/scout-ai.css';
@@ -1107,14 +1108,19 @@ function SkeletonCard() {
   );
 }
 
-// ─── Winter leagues (premium and admins) ─────────────────────────────────────────────
+// ─── Winter leagues (free for signed-in users) ─────────────────────────────────────────
 // The CBPC moneyline model's picks (LIDOM, LVBP, LMP, LBPRC) drawn exactly like
 // the live MLB board: same cards, LEAN badge, confidence bar and drawer with
 // the Scout AI report. Source: /cbpc/{league}/admin/predictions/moneyline,
-// for premium and admins. Winter markets have no sportsbook lines; admins see
+// free for any signed-in user (the graded performance and the Winter Moneyline
+// admin page stay admins only). Winter markets have no sportsbook lines; admins see
 // Kalshi's ask (and the Kalshi tab), everyone else the model's fair odds
 // (Kalshi's display terms aren't reviewed; see featureFlags.js). The
 // confidence bar is the model's win probability for its pick.
+
+// Shown near any winter price or odds.
+const WINTER_MARKET_NOTE = 'Winter-league Kalshi markets are thin: most quotes are placeholders until close to first pitch, and real prices may not be available at size.';
+const WINTER_EMPTY = 'No winter predictions for this date yet. They\'re posted starting about 4 hours before the day\'s first game.';
 
 function winterStatusLabel(g) {
   const s = (g.status || '').toLowerCase();
@@ -1126,7 +1132,10 @@ function winterStatusLabel(g) {
 // Scout AI's side leads, like the MLB card; the model's pick otherwise.
 const winterPickSide = (g) => g.scout?.pick?.side ?? g.pick?.side ?? null;
 const winterProbPct = (g) => Math.round(((g.pick?.win_prob) ?? 0) * 100);
-const kalshiCents = (k) => (k?.yes_ask != null ? `${Math.round(k.yes_ask * 100)}¢` : null);
+// Kalshi's ask in cents, only when the quote is tradable. With no trades Kalshi
+// leaves a placeholder book (~11¢ / 85¢ on both teams), which isn't a price.
+const kalshiCents = (k) => (k?.yes_ask != null && k.liquid !== false ? `${Math.round(k.yes_ask * 100)}¢` : null);
+const kalshiPlaceholder = (k) => k?.yes_ask != null && k.liquid === false;
 const reportedStarter = (rs) => (rs?.status === 'found' ? rs.reported_name : null);
 
 function WinterLogo({ team, className }) {
@@ -1144,12 +1153,19 @@ function WinterPickCard({ game, isSelected, onSelect }) {
     const t = game[s];
     // Admins: Kalshi's ask. Others: the model's fair odds on the picked side.
     const fair = !isAdmin && side === s ? fairOdds(game.pick?.win_prob) : null;
-    const price = isAdmin ? kalshiCents(t.kalshi) : fair != null ? (fair > 0 ? `+${fair}` : String(fair)) : null;
+    const price = isAdmin
+      ? (kalshiCents(t.kalshi) ?? (kalshiPlaceholder(t.kalshi) ? '—' : null))
+      : fair != null ? (fair > 0 ? `+${fair}` : String(fair)) : null;
     const lean = side === s && <span className="gp-pick-badge">LEAN</span>;
     const parts = [
       <WinterLogo key="logo" team={t} className="gp-card-logo" />,
       <span key="abbr" className="gp-card-abbr">{t.team_abbreviation}</span>,
-      price && <span key="price" className="gp-card-odds" title={isAdmin ? 'Kalshi ask' : 'Model fair odds'}>{price}</span>,
+      price && (
+        <span key="price" className="gp-card-odds"
+          title={!isAdmin ? 'Model fair odds' : price === '—' ? 'No tradable Kalshi price (placeholder quote, no trades)' : 'Kalshi ask'}>
+          {price}
+        </span>
+      ),
     ];
     return (
       <div className={`gp-card-side${s === 'home' ? ' right' : ''}${side === s ? ' is-pick' : ''}`}>
@@ -1200,12 +1216,18 @@ function WinterKalshiTable({ game }) {
         <h4 className="gp-pred-section-title">Kalshi · pregame price</h4>
         <div className="gp-pred-cards">
           {rows.map(({ t, k, edge }) => (
-            <PredCard
-              key={t.team_id}
-              type={t.team_abbreviation}
-              pick={k ? `Bid ${c(k.yes_bid)} · Ask ${c(k.yes_ask)}` : 'No market'}
-              meta={k ? [`mid ${c(k.mid)}`, edge != null ? `edge ${edge >= 0 ? '+' : '−'}${Math.abs(edge * 100).toFixed(1)}%` : null, k.liquid ? null : 'illiquid'].filter(Boolean).join(' · ') : null}
-            />
+            k && k.liquid === false ? (
+              // A placeholder book isn't a price: don't show it as one.
+              <PredCard key={t.team_id} type={t.team_abbreviation} pick="No tradable price"
+                meta={`placeholder quote (Bid ${c(k.yes_bid)} · Ask ${c(k.yes_ask)}), no trades`} />
+            ) : (
+              <PredCard
+                key={t.team_id}
+                type={t.team_abbreviation}
+                pick={k ? `Bid ${c(k.yes_bid)} · Ask ${c(k.yes_ask)}` : 'No market'}
+                meta={k ? [`mid ${c(k.mid)}`, edge != null ? `edge ${edge >= 0 ? '+' : '−'}${Math.abs(edge * 100).toFixed(1)}%` : null].filter(Boolean).join(' · ') : null}
+              />
+            )
           ))}
         </div>
       </section>
@@ -1214,6 +1236,7 @@ function WinterKalshiTable({ game }) {
 }
 
 function WinterPredictionsPanel({ game }) {
+  const { isAdmin } = useAuth();
   // The report's picks[]; a report without them still has Scout's own pick.
   const scoutPicks = game.scout?.analysis?.picks?.length
     ? game.scout.analysis.picks
@@ -1248,7 +1271,7 @@ function WinterPredictionsPanel({ game }) {
           <div className="gp-pred-cards">
             {scoutPicks.map((p, i) => (
               <PredCard key={i} type={p.type ?? '—'} pick={p.pick ?? '—'} confidence={p.confidence}
-                meta={i === 0 && game.scout?.pick?.agrees_with_model === false ? 'fades the model' : null} />
+                meta={isAdmin && i === 0 && game.scout?.pick?.agrees_with_model === false ? 'fades the model' : null} />
             ))}
           </div>
         ) : (
@@ -1336,6 +1359,7 @@ function WinterDrawer({ game, onClose }) {
 
         <div className="gp-drawer-body">
           {view === 'kalshi' && isAdmin ? <WinterKalshiTable game={game} /> : <WinterPredictionsPanel game={game} />}
+          <MarketNote note={WINTER_MARKET_NOTE} />
         </div>
       </div>
     </div>,
@@ -1346,7 +1370,7 @@ function WinterDrawer({ game, onClose }) {
 // The winter board on its own (the Predictions overview), drawn like the MLB board.
 export function WinterGameBoard() {
   const { isAdmin } = useAuth();
-  const games = useWinterPredictions(true);
+  const { games, error } = useWinterPredictionsState(true);
   const [selectedId, setSelectedId] = useState(null);
 
   const selected = games?.find(g => g.game_pk === selectedId) ?? null;
@@ -1363,11 +1387,12 @@ export function WinterGameBoard() {
       </>
     );
   }
+  if (error) return <div className="sd-error">⚠ {error}</div>;
   if (games.length === 0) {
     return (
       <div className="gp-empty">
         <span className="gp-empty-icon">⚾</span>
-        <p>No winter-league predictions for today.</p>
+        <p>{WINTER_EMPTY}</p>
       </div>
     );
   }
@@ -1376,7 +1401,7 @@ export function WinterGameBoard() {
       <div className="pp-divider">
         <span className="pp-divider-line" />
         <span className="pp-divider-label">
-          {games.length} game{games.length !== 1 ? 's' : ''} · Winter leagues · Select a card for the full read
+          {games.length} game{games.length !== 1 ? 's' : ''} · Winter leagues <TierTag tier="free" /> · Select a card for the full read
         </span>
         <span className="pp-divider-line" />
       </div>
@@ -1391,6 +1416,7 @@ export function WinterGameBoard() {
           ? "* Model-generated winter-league predictions. Admins: prices are Kalshi's pregame asks (often illiquid). Please gamble responsibly."
           : '* Model-generated winter-league predictions. Odds shown are the model\'s fair price, not a sportsbook line. Please gamble responsibly.'}
       </p>
+      <MarketNote note={WINTER_MARKET_NOTE} />
       {selected && <WinterDrawer game={selected} onClose={close} />}
     </>
   );
@@ -1408,13 +1434,18 @@ export default function GameProps() {
   // `lockedAt` + `noEdgeReason` disambiguate an empty picks[]: see earlyState().
   const [earlyMeta, setEarlyMeta]   = useState({ lockedAt: null, noEdgeReason: null });
   const [openPick, setOpenPick]     = useState(null);  // War Room drawer
-  // Premium and admins: the winter leagues' model picks join the same grid.
-  const winterGames = useWinterPredictions(!!isPremium);
+  // Winter leagues are free for every signed-in user; MLB game props are
+  // premium. The winter leagues' model picks join the same grid.
+  const { games: winterGames, error: winterError } = useWinterPredictionsState(true);
   const [winterSelectedId, setWinterSelectedId] = useState(null);
   const winterSelected = winterGames?.find(g => g.game_pk === winterSelectedId) ?? null;
   const closeWinter = useCallback(() => setWinterSelectedId(null), []);
 
+  useEffect(() => { window.scrollTo(0, 0); }, []);
+
   useEffect(() => {
+    // MLB boards are premium: free users get the winter games only.
+    if (profileLoading || !isPremium) return;
     // Best Game Props board — additive sibling to /predictions/today. Empty until
     // the day's board generates; hide the panel on empty/error (never block).
     predictionsService.getBestGameProps()
@@ -1435,10 +1466,12 @@ export default function GameProps() {
         // panel hides rather than claiming the desk evaluated the slate.
         setEarlyMeta({ lockedAt: null, noEdgeReason: null });
       });
-  }, []);
+  }, [isPremium, profileLoading]);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if (profileLoading) return;
+    if (!isPremium) { setGames([]); setLoading(false); return; }
+    setLoading(true);
     // /predictions/today omits a game's row entirely until it clears the
     // release gate (for a non-admin caller) — so it's empty by design during
     // the pre-release window, not an error. /predictions/pitchers/today never
@@ -1502,7 +1535,7 @@ export default function GameProps() {
       })
       .catch(() => setGames([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [isPremium, profileLoading]);
 
   const handleCardClick = useCallback((gameId) => {
     setSelectedId(prev => prev === gameId ? null : gameId);
@@ -1529,6 +1562,14 @@ export default function GameProps() {
       <div className="predictions-content">
         <div className="gp-date-label">{todayLabel}</div>
 
+        {/* Free users: winter predictions below; MLB game props are premium. */}
+        {!profileLoading && !isPremium && (
+          <WinterUpsell upsell={{
+            product: 'MLB Premium',
+            message: 'Winter-league predictions are free. Upgrade for every MLB game prop, plus pitcher and batter props.',
+          }} />
+        )}
+
         <BestPropsBoard title="Best Game Props" subtitle="Scout AI · frozen for today" picks={bestProps} onOpen={setOpenPick} />
         {/* Early-game props. Three outcomes: real picks, an explicit no-edge
             verdict for the day, or not-yet-evaluated (render nothing). */}
@@ -1546,7 +1587,7 @@ export default function GameProps() {
         )}
 
         {/* Card grid */}
-        {loading || profileLoading || (isPremium && winterGames === null) ? (
+        {loading || profileLoading || winterGames === null ? (
           <>
             <div className="gp-loading-banner">
               <span className="gp-loading-spinner" />
@@ -1556,47 +1597,74 @@ export default function GameProps() {
               {[...Array(8)].map((_, i) => <SkeletonCard key={i} />)}
             </div>
           </>
-        ) : games.length === 0 && !winterGames?.length ? (
-          <div className="gp-empty">
-            <span className="gp-empty-icon">⚾</span>
-            <p>No games scheduled for today.</p>
-          </div>
         ) : (
           <>
+            {/* MLB (premium): only premium users load these games. */}
+            {games.length > 0 && (
+              <>
+                <div className="pp-divider">
+                  <span className="pp-divider-line" />
+                  <span className="pp-divider-label">
+                    {games.length} MLB game{games.length !== 1 ? 's' : ''} <TierTag tier="premium" /> · Select a card to see full odds
+                  </span>
+                  <span className="pp-divider-line" />
+                </div>
+                <div className="gp-grid">
+                  {games.map(game => {
+                    const gid = game.id ?? game.game_pk;
+                    if (game.__notPublic) {
+                      return <NotPublicYetCard key={gid} game={game} />;
+                    }
+                    return (
+                      <GamePickCard
+                        key={gid}
+                        game={game}
+                        isSelected={selectedId === gid}
+                        onSelect={() => handleCardClick(gid)}
+                        adminOverride={isAdmin}
+                      />
+                    );
+                  })}
+                </div>
+                <p className="gp-disclaimer">
+                  * Prediction data is model-generated and for informational purposes only.
+                  Odds sourced from major US sportsbooks. Please gamble responsibly.
+                </p>
+              </>
+            )}
+
+            {/* Winter leagues (LIDOM, LVBP, LMP, LBPRC): free for signed-in users. */}
             <div className="pp-divider">
               <span className="pp-divider-line" />
               <span className="pp-divider-label">
-                {games.length + (winterGames?.length ?? 0)} game{games.length + (winterGames?.length ?? 0) !== 1 ? 's' : ''} · Select a card to see full odds
+                {winterGames.length ? `${winterGames.length} winter game${winterGames.length !== 1 ? 's' : ''}` : 'Winter leagues'} <TierTag tier="free" />
+                {winterGames.length > 0 && ' · Select a card for the full read'}
               </span>
               <span className="pp-divider-line" />
             </div>
-            <div className="gp-grid">
-              {games.map(game => {
-                const gid = game.id ?? game.game_pk;
-                if (game.__notPublic) {
-                  return <NotPublicYetCard key={gid} game={game} />;
-                }
-                return (
-                  <GamePickCard
-                    key={gid}
-                    game={game}
-                    isSelected={selectedId === gid}
-                    onSelect={() => handleCardClick(gid)}
-                    adminOverride={isAdmin}
-                  />
-                );
-              })}
-              {/* Premium and admins: winter-league games (LIDOM, LVBP, LMP, LBPRC) after MLB's. */}
-              {(winterGames ?? []).map(g => (
-                <WinterPickCard key={`w-${g.game_pk}`} game={g} isSelected={winterSelectedId === g.game_pk}
-                  onSelect={() => setWinterSelectedId(prev => (prev === g.game_pk ? null : g.game_pk))} />
-              ))}
-            </div>
-
-            <p className="gp-disclaimer">
-              * Prediction data is model-generated and for informational purposes only.
-              Odds sourced from major US sportsbooks. Please gamble responsibly.
-            </p>
+            {winterError ? (
+              <div className="sd-error">⚠ {winterError}</div>
+            ) : winterGames.length === 0 ? (
+              <div className="gp-empty">
+                <span className="gp-empty-icon">⚾</span>
+                <p>{WINTER_EMPTY}</p>
+              </div>
+            ) : (
+              <>
+                <div className="gp-grid">
+                  {winterGames.map(g => (
+                    <WinterPickCard key={`w-${g.game_pk}`} game={g} isSelected={winterSelectedId === g.game_pk}
+                      onSelect={() => setWinterSelectedId(prev => (prev === g.game_pk ? null : g.game_pk))} />
+                  ))}
+                </div>
+                <p className="gp-disclaimer">
+                  {isAdmin
+                    ? "* Model-generated winter-league predictions. Admins: prices are Kalshi's pregame asks (often illiquid). Please gamble responsibly."
+                    : '* Model-generated winter-league predictions. Odds shown are the model\'s fair price, not a sportsbook line. Please gamble responsibly.'}
+                </p>
+                <MarketNote note={WINTER_MARKET_NOTE} />
+              </>
+            )}
           </>
         )}
       </div>
@@ -1615,7 +1683,7 @@ export default function GameProps() {
       {/* Shared Scout Desk War Room — opened from a Best Game Props card */}
       {openPick && <WarRoom play={openPick} onClose={() => setOpenPick(null)} />}
 
-      {/* Winter game drawer (admins) */}
+      {/* Winter game drawer */}
       {winterSelected && <WinterDrawer game={winterSelected} onClose={closeWinter} />}
     </div>
   );

@@ -96,7 +96,8 @@ export default function PredictionsOverview() {
   const { isAuthenticated, isPremium, isAdmin } = useAuth();
   // The winter board (premium and admins) belongs to the in-app /predictions
   // page, not the /products/predictions marketing page that shares this component.
-  const showWinter = isPremium && location.pathname === '/predictions';
+  // Winter leagues are free for any signed-in user.
+  const showWinter = isAuthenticated && location.pathname === '/predictions';
 
   // Non-premium tab clicks (Header "Predictions" dropdown) land here with a hash
   // like #pov-feature-games — scroll to the correlated feature section.
@@ -122,7 +123,7 @@ export default function PredictionsOverview() {
   return (
     <div className="predictions-page pov-page">
 
-      {/* Premium and admins: today's winter-league model picks (LIDOM, LVBP,
+      {/* Signed-in users (free): today's winter-league model picks (LIDOM, LVBP,
           LMP, LBPRC), drawn like the live MLB Game Props board. No league
           switch: every league shows together. */}
       {showWinter && (

@@ -107,3 +107,7 @@
 }
 .cbpc-track:hover { background: rgba(74, 222, 128, 0.18); }
 .cbpc-drawer-track { margin-top: 1rem; }
+
+/* Season record as social proof, at the top of the winter board. */
+.cbpc-proof { display: inline-flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; font-size: 0.72rem; color: rgba(255, 255, 255, 0.65); }
+.cbpc-proof strong { color: #fff; }

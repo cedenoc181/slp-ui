@@ -18,8 +18,10 @@ export default function OffseasonGate({ children, winter = false }) {
   // picks) with no offseason notice. Everyone else gets the closed gate until
   // the MLB season opens (premium keeps the winter pages, see below).
   if (isAdmin) return children;
-  // Pages that carry the winter leagues' picks (Game Props, Scout Desk) stay
-  // open to premium through the MLB offseason.
+  // Pages that carry the winter leagues' picks (Scout Desk, Game Props) stay
+  // open through the MLB offseason: winter="free" for every signed-in user,
+  // since winter leagues are free; plain `winter` for premium.
+  if (winter === 'free') return children;
   if (winter && isPremium) return children;
 
   return (

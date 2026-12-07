@@ -12,11 +12,15 @@ import {
 import cbpcService from '../../../data/services/cbpcService';
 import LeagueTabs from '../../LeagueTabs';
 import PremiumLocked from '../../PremiumLocked';
+import { WinterUpsell } from '../../WinterUpsell';
 import batterPropIcon from '../../../assets/icons/batter-prop.png';
 import pitcherPropIcon from '../../../assets/icons/pitcher-prop.png';
 import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/scout-desk.css';
 import '../../../styles/predictions-page-styling/trust-ledger.css';
+
+// Winter leagues are free for signed-in users; MLB is premium.
+const LEAGUE_TIERS = { mlb: 'premium', sdc: 'free' };
 
 // Reverse lookup: team name as the API sends it → { abbr, mlbId, urlName, ... }
 // from TEAM_METADATA (keyed by abbr). TEAM_METADATA stores "City Nickname"
@@ -291,8 +295,8 @@ function TrustLedgerSkeleton() {
 function TrustLedgerLocked({ onUpgrade }) {
   return (
     <PremiumLocked
-      title="Trust Ledger is a Premium feature"
-      sub="Upgrade to see reliability rankings for all 30 teams, plus today's starter, lineup, and bullpen form."
+      title="The MLB Trust Ledger is a Premium feature"
+      sub="Upgrade to see reliability rankings for all 30 teams, plus today's starter, lineup, and bullpen form. The winter-league boards (Serie del Caribe tab) are free."
       onUpgrade={onUpgrade}
     />
   );
@@ -458,6 +462,8 @@ function WinterTrustBoard({ onUpgrade }) {
 
   return (
     <>
+      {/* Free for signed-in users; the response's upsell is null for premium. */}
+      {state === 'ok' && <WinterUpsell upsell={board?.upsell} />}
       <div className="tl-mode-row">
         <div className="tl-mode-toggle" role="group" aria-label="Winter league">
           {CBPC_SLUGS.map(slug => (
@@ -648,7 +654,7 @@ export default function TrustLedger() {
     <div className="predictions-page">
       <div className="predictions-content">
         <div className="tl-wrap">
-          <LeagueTabs value={league} onChange={setLeague} enabled={WINTER_ENABLED} />
+          <LeagueTabs value={league} onChange={setLeague} enabled={WINTER_ENABLED} tiers={LEAGUE_TIERS} />
           <header className="tl-page-head">
             <div>
               <p className="tl-eyebrow">Sandlot Picks &middot; Scout Desk</p>

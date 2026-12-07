@@ -6,6 +6,7 @@ import fairOdds from '../../../data/utils/fairOdds';
 import { useAuth } from '../../../context/AuthContext';
 import { UpdateDay, updatesAriaLabel, useWarRoomUpdates } from './WarRoomUpdates';
 import TrackWinterBet from './TrackWinterBet';
+import { WinterUpsell, MarketNote } from '../../WinterUpsell';
 import { CHANGELOG_AREAS } from '../../../data/services/modelChangelogService';
 import { DrawerShell, AnalystPanel, ConvictionDots, fmtOdds, plCls, fmtUnits, teamName as mlbTeamName } from './ScoutWarRoom';
 import profitAndLossIcon from '../../../assets/icons/profit-and-loss.png';
@@ -13,7 +14,9 @@ import '../../../styles/predictions-page-styling/cbpc-scout-desk.css';
 
 /*
   CBPC Scout Desk: the Winter filter of the Scout Desk (/predictions/scout-desk
-  ?league=winter), for premium and admins. Kalshi's numbers (market odds,
+  ?league=winter), free for any signed-in user (MLB stays premium). The
+  response's `upsell` (null for premium) shows as a non-blocking upgrade card
+  and `marketNote` as muted text by the odds (WinterUpsell.jsx). Kalshi's numbers (market odds,
   break-even, edge) are admins only: Kalshi's display terms aren't reviewed
   (featureFlags.js), so everyone else sees the model's own odds.
   The winter-league version of the MLB War Room: the day's best moneyline plays
@@ -131,18 +134,16 @@ function AiAgreement({ ai }) {
     : <span className="cbpc-ai disagrees">Scout AI disagrees{conf}</span>;
 }
 
-// Props for the Track bet button on a pick. Kalshi's price pre-fills the odds
-// only for admins (showMarket); everyone else types the price they got.
-function trackProps(play, showMarket) {
+// Props for the Track bet button on a pick. The button loads Kalshi's
+// tradable price itself (premium and admins) to pre-fill the odds.
+function trackProps(play) {
   const side = pickSide(play);
   const team = (t) => ({ id: t?.team_id, abbr: teamAbbr(t), name: teamName(t) });
   const hwp = play.homeWinProb ?? (play.modelProb != null && side ? (side === 'home' ? play.modelProb : 1 - play.modelProb) : null);
-  const kalshiOdds = showMarket && play.odds != null && side ? { [side]: play.odds, [side === 'home' ? 'away' : 'home']: null } : null;
   const conv = play.conviction;
   return {
     game: { league: play.league, gamePk: play.gamePk, startUtc: play.firstPitch, tbd: play.startTimeTbd === true, home: team(play.home), away: team(play.away) },
     side: side || 'home',
-    kalshi: kalshiOdds,
     modelProb: hwp != null ? { home: hwp, away: 1 - hwp } : null,
     scoutPrompt: play.reasoning?.rationale || play.scoutReasoning || '',
     confidence: conv != null ? Math.max(1, Math.min(5, Math.round(conv <= 1 ? conv * 5 : conv))) : null,
@@ -229,7 +230,7 @@ function PickCard({ play, onOpen, reason, showMarket }) {
 
       <div className="cbpc-actions">
         <button type="button" className="sd-bp-cta cbpc-cta" onClick={() => onOpen(play)}>War Room →</button>
-        {isOpenPick(play) && <TrackWinterBet {...trackProps(play, showMarket)} className="cbpc-track" label="+ Track bet" />}
+        {isOpenPick(play) && <TrackWinterBet {...trackProps(play)} className="cbpc-track" label="+ Track bet" />}
       </div>
     </div>
   );
@@ -277,7 +278,7 @@ function CbpcWarRoom({ play, onClose, showMarket }) {
       <AnalystPanel analysts={play.analysts} voteMeta={voteMeta} />
       {isOpenPick(play) && (
         <div className="cbpc-drawer-track">
-          <TrackWinterBet {...trackProps(play, showMarket)} className="sd-btn primary" label="+ Track bet" />
+          <TrackWinterBet {...trackProps(play)} className="sd-btn primary" label="+ Track bet" />
         </div>
       )}
     </DrawerShell>
@@ -480,9 +481,13 @@ export function CbpcBoard() {
   const { data, error, busy } = state;
   const board = data?.board ?? null;
   const picks = Array.isArray(board?.picks) ? board.picks : [];
+  const upsell = data?.upsell ?? null;
+  const record = data?.record;
+  const proofWin = record ? toPct(record.winRate) : null;
 
   return (
     <>
+      <WinterUpsell upsell={upsell} />
       {error ? (
         <div className="sd-error">⚠ {error}</div>
       ) : busy ? (
@@ -497,7 +502,15 @@ export function CbpcBoard() {
           <div className="sd-board-head cbpc-board-head">
             <span className="sd-board-title">Today's board</span>
             <StyleChip board={board} />
+            {record && (record.won || record.lost) ? (
+              <span className="cbpc-proof">
+                <span>Season <strong>{record.won ?? 0}-{record.lost ?? 0}</strong></span>
+                {proofWin != null && <span><strong>{proofWin}%</strong> win rate</span>}
+                {record.units != null && <span className={plCls(record.units)}><strong>{fmtUnits(record.units)}</strong></span>}
+              </span>
+            ) : null}
           </div>
+          <MarketNote note={data?.marketNote} />
           {board.warRoom === 'unavailable' && <div className="cbpc-note">War Room offline: deterministic picks</div>}
           {picks.length > 0 ? (
             <div className="sd-bp-grid cbpc-grid">

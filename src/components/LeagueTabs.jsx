@@ -1,10 +1,13 @@
 import { LEAGUES, leagueTabTip } from '../data/constants/leagues';
+import { TierTag } from './WinterUpsell';
 import '../styles/league-tabs.css';
 
 // League switcher for the stats pages. 'soon' leagues are shown but disabled,
 // unless the page lists them in `enabled` because it has their data
 // (Schedule, Standings and the Analytics pages carry the winter leagues).
-export default function LeagueTabs({ value, onChange, enabled = [] }) {
+// `tiers` ({ mlb: 'premium', sdc: 'free' }) adds a Free / Premium chip, for
+// pages where the leagues differ in access (Trust Ledger).
+export default function LeagueTabs({ value, onChange, enabled = [], tiers = null }) {
   return (
     <div className="league-tabs" role="group" aria-label="League">
       {LEAGUES.map(l => {
@@ -22,6 +25,7 @@ export default function LeagueTabs({ value, onChange, enabled = [] }) {
           >
             {l.label}
             {soon && <span className="league-tab__soon">Soon</span>}
+            {!soon && tiers?.[l.id] && <TierTag tier={tiers[l.id]} />}
           </button>
         );
       })}

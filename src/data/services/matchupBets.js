@@ -433,9 +433,6 @@ export function buildMatchupCandidates({ game, pitchers, batters }) {
 export default buildMatchupCandidates;
 
 // ── Winter leagues (CBPC): moneyline only ────────────────────────────────────
-// Kalshi ask (0-1) → American odds.
-const askToAmerican = (a) => (a == null || a <= 0 || a >= 1 ? null
-  : a >= 0.5 ? -Math.round((100 * a) / (1 - a)) : Math.round((100 * (1 - a)) / a));
 
 /**
  * Both teams' moneyline for one winter-league game, shaped like the MLB
@@ -445,10 +442,11 @@ const askToAmerican = (a) => (a == null || a <= 0 || a >= 1 ? null
  *
  * The side Scout AI's report lines up with (scout.pick.side, else the model's
  * pick) is flagged scoutPick and carries the report's confidence; the other
- * side is muted (0 = a fade), like MLB. Odds are pre-filled only with a
- * tradable Kalshi price and only when showMarket (admins); otherwise empty.
+ * side is muted (0 = a fade), like MLB. Odds come from `kalshi`
+ * (getTradableKalshi: tradable prices only, premium and admins); a side
+ * without one gets oddsNote ('placeholder' | 'none') and empty odds.
  */
-export function buildWinterCandidates({ game, prediction = null, showMarket = false }) {
+export function buildWinterCandidates({ game, prediction = null, kalshi = null }) {
   if (!game) return [];
   const slug = String(game.slug || '').toLowerCase();
   const scout = prediction?.scout || null;
@@ -469,13 +467,13 @@ export function buildWinterCandidates({ game, prediction = null, showMarket = fa
   return ['away', 'home'].map(side => {
     const name = game[`${side}_team_name`] || prediction?.[side]?.team_name || side;
     const p = probFor(side);
-    const k = prediction?.[side]?.kalshi;
-    const odds = showMarket && k && k.liquid !== false ? askToAmerican(k.yes_ask) : null;
+    const odds = kalshi?.[side] ?? null;
     return {
       key: `${name.toLowerCase()}|moneyline`,
       selection: `${name} ML`,
       market: 'Moneyline',
       odds,
+      oddsNote: odds == null ? (kalshi?.note?.[side] ?? null) : null,
       modelProb: p != null ? Math.round(p * 100) : null,
       ev: calcEV(p != null ? Math.round(p * 100) : null, odds),
       scoutPrompt: reason,

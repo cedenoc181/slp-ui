@@ -23,6 +23,7 @@ import { CBPC_LEAGUES, CBPC_SLUGS, isNationsLeague, rememberWinterLeague, rememb
 import { PANELS, abbr, fmtOdds, useTerminalSlate } from './TerminalShell';
 import { byStart, doubleheaderLabel, fmtTime as fmtWinterTime } from '../Winter/winterUi';
 import useWinterPredictions from '../predictions/useWinterPredictions';
+import { TierTag } from '../../WinterUpsell';
 import '../../../styles/terminal-page-styling/terminal.css';
 
 /*
@@ -1306,10 +1307,10 @@ function PropsPanel({ flash, expanded, onExpand, onClose }) {
 
 // ── Today's Top Pick (winter: CBPC Scout Desk board) ───────────────────────
 // The Serie del Caribe view's props slot: the day's CBPC Scout Desk moneyline
-// picks, most probable first. Premium (and admins) see every pick; free users
-// see the single most probable play, then a couple of blurred placeholder rows
-// and the upgrade prompt. The server trims the board for free users (top pick
-// plus hiddenCount), so the blurred rows are placeholders, never real picks.
+// picks, most probable first. Winter leagues are free, so every signed-in user
+// sees every pick. If the server ever trims the board again (top pick plus
+// hiddenCount), blurred placeholder rows and the upgrade prompt stand in for
+// the rest: placeholders, never real picks.
 const winterPickName = (t) => (t && typeof t === 'object' ? (t.team_name || t.name || '') : (t || ''));
 const winterPickAbbr = (t) => (t && typeof t === 'object' ? (t.team_abbreviation || t.abbreviation || winterPickName(t)) : (t || ''));
 
@@ -1400,8 +1401,7 @@ function LockedPicks({ blurred, text }) {
 }
 
 function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
-  const { isPremium, isAdmin } = useAuth();
-  const full = isPremium || isAdmin;
+  const { isAdmin } = useAuth();
   // { board, hiddenCount } once loaded; error is the load failure, if any.
   const [state, setState] = useState(null);
 
@@ -1411,16 +1411,16 @@ function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
       .then(data => { if (alive) setState({ board: data?.board ?? null, hiddenCount: data?.hiddenCount ?? data?.board?.hiddenCount ?? null }); })
       .catch(err => { if (alive) setState({ board: null, error: err?.status || 'error' }); });
     return () => { alive = false; };
-  }, [full]);
+  }, []);
 
   const sorted = useMemo(() => {
     const picks = Array.isArray(state?.board?.picks) ? state.board.picks : [];
     return [...picks].sort((a, b) => (b.modelProb ?? -1) - (a.modelProb ?? -1));
   }, [state]);
 
-  // Free users: the most probable play, plus up to two blurred rows for the rest.
-  const shown = full ? sorted : sorted.slice(0, 1);
-  const hidden = full ? 0 : (state?.hiddenCount ?? Math.max(0, sorted.length - 1));
+  // Every pick the server sends; hiddenCount only if it trimmed the board.
+  const shown = sorted;
+  const hidden = Math.max(0, Number(state?.hiddenCount) || 0);
   const blurred = Math.min(2, hidden);
   const total = shown.length + hidden;
 
@@ -1430,7 +1430,7 @@ function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
       ? 'Today\'s winter board isn\'t built yet. It\'s ready about an hour before the first game.'
       : 'No winter plays cleared the bar today.';
   const lockedText = `${hidden} more winter ${hidden === 1 ? 'pick' : 'picks'} today with Premium`;
-  const sub = total ? (full ? `${Math.min(4, total)} of ${total}` : `1 of ${total}`) : null;
+  const sub = total ? `${Math.min(4, shown.length)} of ${total}` : null;
 
   return (
     <>
@@ -1445,9 +1445,9 @@ function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
         open={expanded}
         onClose={onClose}
         title="Today's Top Pick"
-        sub={full ? "Every pick on today's winter board, most probable first" : "Today's most probable winter play"}
-        route={full ? '/predictions/scout-desk?league=winter' : '/upgrade'}
-        routeLabel={full ? 'Open the War Room' : 'Upgrade to Premium'}
+        sub="Every pick on today's winter board, most probable first"
+        route="/predictions/scout-desk?league=winter"
+        routeLabel="Open the War Room"
       >
         {state !== null && shown.length === 0 && <Empty>{emptyText}</Empty>}
         {shown.map((p, i) => <WinterPickRow key={p.id ?? i} p={p} detailed showMarket={isAdmin} />)}
@@ -1790,7 +1790,8 @@ function InsiderPanel({ flash, expanded, onExpand, onClose }) {
 // (Kalshi's display terms aren't reviewed); they have no projected total.
 function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
   const { isPremium, isAdmin } = useAuth();
-  const winterGames = useWinterPredictions(!!isPremium);
+  // Winter picks are free for every signed-in user; MLB's are premium.
+  const winterGames = useWinterPredictions(true);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(false);
 
@@ -1833,7 +1834,8 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
         logo: t.logo_url,
         prob: g.pick.win_prob * 100,
         odds: isAdmin
-          ? (t.kalshi?.yes_ask != null ? `${Math.round(t.kalshi.yes_ask * 100)}¢` : null)
+          // Tradable quotes only; a placeholder book (no trades) isn't a price.
+          ? (t.kalshi?.yes_ask != null && t.kalshi.liquid !== false ? `${Math.round(t.kalshi.yes_ask * 100)}¢` : null)
           : fmtOdds(fairOdds(g.pick.win_prob)),
         total: null,
         line: null,
@@ -1847,11 +1849,15 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
     : pending > 0 ? 'Predictions unlock about 2 hours before first pitch.'
     : 'No games with predictions today.';
   const lockedText = 'Win probability and projected totals for every game today.';
+  // Free users: the winter picks, with MLB's behind the upgrade prompt.
+  const freeLoading = !isPremium && winterGames === null;
+  const freeEmpty = !isPremium && winterGames !== null && picks.length === 0;
 
   return (
     <>
-      <Panel id="predictions" title="Model Board" flash={flash} onExpand={onExpand} sub="premium">
-        {!isPremium && <Locked text={lockedText} />}
+      <Panel id="predictions" title="Model Board" flash={flash} onExpand={onExpand} sub={isPremium ? 'premium' : 'winter free · MLB premium'}>
+        {freeLoading && <Skeleton rows={4} />}
+        {freeEmpty && <Empty>No winter predictions yet today.</Empty>}
         {isPremium && rows === null && <Skeleton rows={4} />}
         {isPremium && rows !== null && picks.length === 0 && <Empty>{emptyText}</Empty>}
         {picks.slice(0, 6).map(p => (
@@ -1875,7 +1881,7 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
         route="/predictions/games"
         routeLabel="Open Game Props"
       >
-        {!isPremium && <Locked text={lockedText} />}
+        {freeEmpty && <Locked text={lockedText} />}
         {isPremium && picks.length === 0 && <Empty>{emptyText}</Empty>}
         {picks.length > 0 && (
           <table className="slt-table slt-table--sheet slt-table--board">
@@ -2670,6 +2676,9 @@ function WinterLiveGamePanel({ watchlist, flash, expanded, onExpand, onClose }) 
 }
 
 // ── League switcher ─────────────────────────────────────────────────────────
+// Winter leagues are free for signed-in users; MLB is premium.
+const LEAGUE_TIERS = { mlb: 'premium', sdc: 'free' };
+
 function LeagueSwitcher({ value, onChange }) {
   return (
     <div className="slt-leagues" role="group" aria-label="League">
@@ -2688,6 +2697,7 @@ function LeagueSwitcher({ value, onChange }) {
           >
             {l.label}
             {soon && <span className="slt-league-tag">Soon</span>}
+            {!soon && LEAGUE_TIERS[l.id] && <TierTag tier={LEAGUE_TIERS[l.id]} />}
           </button>
         );
       })}
