@@ -584,3 +584,6 @@
 .wb-matchup .card-title img { margin-right: 0.4rem; vertical-align: middle; }
 .wb-matchup .lineup-sub td { opacity: 0.75; }
 .wb-matchup .wb-section { margin-top: 2rem; }
+
+/* Track a moneyline bet (TrackWinterBet) under the game hero */
+.wb-track-row { display: flex; justify-content: flex-end; margin: 0.75rem 0 0; }

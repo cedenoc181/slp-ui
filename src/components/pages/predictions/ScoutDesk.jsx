@@ -416,7 +416,7 @@ export default function ScoutDesk() {
         status: 'pending',
       });
       setTrackedIds(prev => ({ ...prev, [play.id]: true }));
-      showToast(mode === 'fade' ? 'Added to watchlist (fading the desk)' : 'Tracked to your Bet Library ✓');
+      showToast(mode === 'fade' ? 'Added to your Bet Tracker as Tracking (not placed), fading the desk' : 'Tracked to your Bet Library ✓');
     } catch (e) {
       showToast(e?.message || 'Could not track the bet');
     }

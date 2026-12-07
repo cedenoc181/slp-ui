@@ -431,3 +431,58 @@ export function buildMatchupCandidates({ game, pitchers, batters }) {
 }
 
 export default buildMatchupCandidates;
+
+// ── Winter leagues (CBPC): moneyline only ────────────────────────────────────
+// Kalshi ask (0-1) → American odds.
+const askToAmerican = (a) => (a == null || a <= 0 || a >= 1 ? null
+  : a >= 0.5 ? -Math.round((100 * a) / (1 - a)) : Math.round((100 * (1 - a)) / a));
+
+/**
+ * Both teams' moneyline for one winter-league game, shaped like the MLB
+ * candidates. `game` is a /cbpc schedule row plus `slug`; `prediction` is that
+ * game's row from /cbpc/{league}/admin/predictions/moneyline (or null when the
+ * viewer can't read it / there's no model, e.g. the Serie del Caribe).
+ *
+ * The side Scout AI's report lines up with (scout.pick.side, else the model's
+ * pick) is flagged scoutPick and carries the report's confidence; the other
+ * side is muted (0 = a fade), like MLB. Odds are pre-filled only with a
+ * tradable Kalshi price and only when showMarket (admins); otherwise empty.
+ */
+export function buildWinterCandidates({ game, prediction = null, showMarket = false }) {
+  if (!game) return [];
+  const slug = String(game.slug || '').toLowerCase();
+  const scout = prediction?.scout || null;
+  const leanSide = scout?.pick?.side ?? prediction?.pick?.side ?? null;
+  const leanConf = scout?.pick?.confidence ?? null;
+  const picks = scout?.analysis?.picks || [];
+  const reason = scout?.analysis?.oddsEdge
+    || picks.find(p => /moneyline/i.test(p?.type || ''))?.reasoning
+    || '';
+  const pickProb = prediction?.pick?.win_prob;
+  const pickSide = prediction?.pick?.side;
+  const probFor = (side) => {
+    const direct = prediction?.[side]?.win_prob;
+    if (direct != null) return direct;
+    if (pickProb == null || !pickSide) return null;
+    return side === pickSide ? pickProb : 1 - pickProb;
+  };
+  return ['away', 'home'].map(side => {
+    const name = game[`${side}_team_name`] || prediction?.[side]?.team_name || side;
+    const p = probFor(side);
+    const k = prediction?.[side]?.kalshi;
+    const odds = showMarket && k && k.liquid !== false ? askToAmerican(k.yes_ask) : null;
+    return {
+      key: `${name.toLowerCase()}|moneyline`,
+      selection: `${name} ML`,
+      market: 'Moneyline',
+      odds,
+      modelProb: p != null ? Math.round(p * 100) : null,
+      ev: calcEV(p != null ? Math.round(p * 100) : null, odds),
+      scoutPrompt: reason,
+      scoutConfidence: leanSide ? (leanSide === side ? (leanConf ?? null) : 0) : null,
+      scoutPick: leanSide === side,
+      grade: { type: 'moneyline', teamId: game[`${side}_team_id`], league: slug },
+      search: `${name} ${game[`${side}_team_abbr`] || ''} moneyline ml`.toLowerCase(),
+    };
+  });
+}

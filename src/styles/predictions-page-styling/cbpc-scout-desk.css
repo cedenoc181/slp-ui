@@ -98,3 +98,12 @@
 }
 .cbpc-style-chip.favorites { color: #fbbf24; background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.35); }
 .cbpc-odds-src { display: block; font-size: 0.6rem; font-weight: 500; color: rgba(255, 255, 255, 0.45); margin-top: 0.1rem; }
+
+/* Track bet on winter picks */
+.cbpc-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.cbpc-track {
+  font: inherit; font-size: 0.66rem; font-weight: 700; cursor: pointer; color: #4ade80;
+  background: rgba(74, 222, 128, 0.1); border: 1px solid rgba(74, 222, 128, 0.35); border-radius: 6px; padding: 0.2rem 0.55rem;
+}
+.cbpc-track:hover { background: rgba(74, 222, 128, 0.18); }
+.cbpc-drawer-track { margin-top: 1rem; }

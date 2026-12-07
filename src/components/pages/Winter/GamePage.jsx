@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import cbpcService from '../../../data/services/cbpcService';
 import { GAME_TYPE_LABELS, isNationsLeague, winterPaths } from '../../../data/constants/cbpcConstants';
 import BoxScoreCard from '../Stats/mlb-schedule/components/BoxScoreCard';
 import KalshiAdminPanel from './KalshiAdminPanel';
+import TrackWinterBet from '../predictions/TrackWinterBet';
+import { useAuth } from '../../../context/AuthContext';
+import { KALSHI_CBPC_PRICES } from '../../../data/constants/featureFlags';
 import {
   useWinterMatchup, gameState, WinterHero, WinterPitchers, WinterLineupCard,
   WinterTeamStats, WinterRecentForm, WinterHeadToHead,
@@ -59,10 +62,20 @@ function PlayByPlay({ league, gamePk, game }) {
   );
 }
 
+// Kalshi ask (0-1) → American odds.
+const askToAmerican = (a) => (a == null || a <= 0 || a >= 1 ? null
+  : a >= 0.5 ? -Math.round((100 * a) / (1 - a)) : Math.round((100 * (1 - a)) / a));
+
 export default function GamePage() {
   const { league } = useOutletContext();
   const { gamePk } = useParams();
   const { game, loading, error, derived } = useWinterMatchup(league, gamePk);
+  const { isAdmin } = useAuth();
+  // Admins (with the Kalshi flag on) get the tradable Kalshi price pre-filled.
+  const loadKalshi = useCallback(() => cbpcService.getCbpcGameKalshi(league, gamePk).then(d => {
+    const tradable = (s) => (d?.available && s?.pregame?.liquid ? askToAmerican(s.pregame.yes_ask) : null);
+    return { home: tradable(d?.home), away: tradable(d?.away) };
+  }), [league, gamePk]);
 
   if (loading) return <Loading rows={5} />;
   if (error) return <ErrorState error={error} notFound="This game isn't in this league." />;
@@ -88,6 +101,22 @@ export default function GamePage() {
     <div className="matchup-detail-page wb-matchup">
       <Link to={winterPaths.league(league, game.season)} className="wb-back">‹ Back to league</Link>
       <WinterHero league={league} game={game} state={state} awayRecord={d.awayRecord} homeRecord={d.homeRecord} stage={stage} />
+
+      {!final && (
+        <div className="wb-track-row">
+          <TrackWinterBet
+            game={{
+              league, gamePk: game.game_pk, date: game.date, startUtc: game.game_datetime_utc, tbd: game.start_time_tbd === true,
+              home: { id: game.home_team_id, abbr: game.home_team_abbr, name: game.home_team_name },
+              away: { id: game.away_team_id, abbr: game.away_team_abbr, name: game.away_team_name },
+            }}
+            side="home"
+            loadKalshi={isAdmin && KALSHI_CBPC_PRICES && league !== 'cs' ? loadKalshi : undefined}
+            className="bl-btn ghost"
+            label="+ Track a moneyline bet"
+          />
+        </div>
+      )}
 
       {/* Renders nothing unless the Kalshi flag is on and the viewer is an admin. */}
       <KalshiAdminPanel league={league} gamePk={game.game_pk} />

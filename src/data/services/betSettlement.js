@@ -7,7 +7,8 @@
  * per-game H2H box score — the exact same logic the Bet Library used inline.
  */
 
-import betLibraryService from './betLibraryService';
+import betLibraryService, { isWinterBet } from './betLibraryService';
+import cbpcService from './cbpcService';
 import scheduleService from './scheduleService';
 import gamesService from './gamesService';
 import { gradeBet, gradePlayerProp, isGameFinal, isSettleDue } from './betGrader';
@@ -45,11 +46,61 @@ export async function fetchBoxPlayers(game, gamePk, reqOptions = {}) {
  *   bets    — the bet list with settled statuses applied in-memory, so a caller
  *             can use it for the autopsy/summary without re-fetching.
  */
-export async function settlePendingBets() {
+// Winter-league (CBPC) result from /cbpc/{league}/games/boxscore. Moneyline only:
+// Final / Completed Early / Game Over → the side with more runs wins;
+// Postponed / Cancelled → push; anything else stays pending (null).
+const WINTER_FINAL = /^(final|completed early|game over)$/i;
+const WINTER_VOID = /^(postponed|cancell?ed)$/i;
+export function gradeWinterBet(bet, box) {
+  const status = String(box?.status || '').trim();
+  if (WINTER_VOID.test(status)) return 'push';
+  if (!WINTER_FINAL.test(status) || bet?.grade?.type !== 'moneyline' || bet.grade.teamId == null) return null;
+  const home = box.home_runs ?? box.home_runs_score;
+  const away = box.away_runs ?? box.away_runs_score;
+  if (home == null || away == null || home === away) return null;
+  const winner = home > away ? box.home_team_id : box.away_team_id;
+  return String(winner) === String(bet.grade.teamId) ? 'won' : 'lost';
+}
+
+async function settleWinterBets(due) {
+  let changed = false;
+  for (const bet of due) {
+    const slug = String(bet.grade?.league || bet.league || '').toLowerCase();
+    if (!slug) continue;
+    try {
+      const box = await cbpcService.getBoxscore(slug, bet.gamePk, { fresh: true });
+      const status = gradeWinterBet(bet, box);
+      if (status) {
+        await betLibraryService.update(bet.id, { status });
+        bet.status = status;
+        changed = true;
+      }
+    } catch {
+      // Not found yet / network: try again next pass.
+    }
+  }
+  return changed;
+}
+
+// One pass at a time: overlapping callers (two pages, or React running an
+// effect twice in development) share the pass in flight instead of each
+// PATCHing the same bets.
+let inflight = null;
+export function settlePendingBets() {
+  if (!inflight) inflight = settleOnce().finally(() => { inflight = null; });
+  return inflight;
+}
+
+async function settleOnce() {
   const all = await betLibraryService.list();
   const now = Date.now();
-  const due = all.filter(b => b.status === 'pending' && b.gamePk != null && b.grade && isSettleDue(b, now));
-  if (!due.length) return { changed: false, bets: all };
+  const dueAll = all.filter(b => b.status === 'pending' && b.gamePk != null && b.grade && isSettleDue(b, now));
+  if (!dueAll.length) return { changed: false, bets: all };
+
+  // Winter bets read their own league's box score; MLB bets the MLB schedule.
+  const winterChanged = await settleWinterBets(dueAll.filter(isWinterBet));
+  const due = dueAll.filter(b => !isWinterBet(b));
+  if (!due.length) return { changed: winterChanged, bets: all };
 
   const year = new Date().getFullYear();
   const [todayRes, priorRes] = await Promise.allSettled([
@@ -72,7 +123,7 @@ export async function settlePendingBets() {
   const boxByPk = {};
   await Promise.all(propGamePks.map(async (pk) => { boxByPk[pk] = await fetchBoxPlayers(byPk[pk], pk); }));
 
-  let changed = false;
+  let changed = winterChanged;
   for (const bet of due) {
     const g = byPk[bet.gamePk];
     if (!g || !isGameFinal(g)) continue;       // not final yet → try again next pass

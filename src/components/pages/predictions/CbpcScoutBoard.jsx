@@ -5,6 +5,7 @@ import { toPct } from '../../../data/services/scoutDesk';
 import fairOdds from '../../../data/utils/fairOdds';
 import { useAuth } from '../../../context/AuthContext';
 import { UpdateDay, updatesAriaLabel, useWarRoomUpdates } from './WarRoomUpdates';
+import TrackWinterBet from './TrackWinterBet';
 import { CHANGELOG_AREAS } from '../../../data/services/modelChangelogService';
 import { DrawerShell, AnalystPanel, ConvictionDots, fmtOdds, plCls, fmtUnits, teamName as mlbTeamName } from './ScoutWarRoom';
 import profitAndLossIcon from '../../../assets/icons/profit-and-loss.png';
@@ -130,6 +131,25 @@ function AiAgreement({ ai }) {
     : <span className="cbpc-ai disagrees">Scout AI disagrees{conf}</span>;
 }
 
+// Props for the Track bet button on a pick. Kalshi's price pre-fills the odds
+// only for admins (showMarket); everyone else types the price they got.
+function trackProps(play, showMarket) {
+  const side = pickSide(play);
+  const team = (t) => ({ id: t?.team_id, abbr: teamAbbr(t), name: teamName(t) });
+  const hwp = play.homeWinProb ?? (play.modelProb != null && side ? (side === 'home' ? play.modelProb : 1 - play.modelProb) : null);
+  const kalshiOdds = showMarket && play.odds != null && side ? { [side]: play.odds, [side === 'home' ? 'away' : 'home']: null } : null;
+  const conv = play.conviction;
+  return {
+    game: { league: play.league, gamePk: play.gamePk, startUtc: play.firstPitch, tbd: play.startTimeTbd === true, home: team(play.home), away: team(play.away) },
+    side: side || 'home',
+    kalshi: kalshiOdds,
+    modelProb: hwp != null ? { home: hwp, away: 1 - hwp } : null,
+    scoutPrompt: play.reasoning?.rationale || play.scoutReasoning || '',
+    confidence: conv != null ? Math.max(1, Math.min(5, Math.round(conv <= 1 ? conv * 5 : conv))) : null,
+  };
+}
+const isOpenPick = (play) => { const r = readResult(play); return !r || !r.status || r.status === 'pending'; };
+
 // ── Pick card ─────────────────────────────────────────────────────────────────
 
 function PickCard({ play, onOpen, reason, showMarket }) {
@@ -207,7 +227,10 @@ function PickCard({ play, onOpen, reason, showMarket }) {
       <AiAgreement ai={play.aiAgreement} />
       {reason && <p className="cbpc-reason">{reason}</p>}
 
-      <button type="button" className="sd-bp-cta cbpc-cta" onClick={() => onOpen(play)}>War Room →</button>
+      <div className="cbpc-actions">
+        <button type="button" className="sd-bp-cta cbpc-cta" onClick={() => onOpen(play)}>War Room →</button>
+        {isOpenPick(play) && <TrackWinterBet {...trackProps(play, showMarket)} className="cbpc-track" label="+ Track bet" />}
+      </div>
     </div>
   );
 }
@@ -252,6 +275,11 @@ function CbpcWarRoom({ play, onClose, showMarket }) {
       {play.scoutReasoning && <p className="cbpc-scout-reasoning">{play.scoutReasoning}</p>}
 
       <AnalystPanel analysts={play.analysts} voteMeta={voteMeta} />
+      {isOpenPick(play) && (
+        <div className="cbpc-drawer-track">
+          <TrackWinterBet {...trackProps(play, showMarket)} className="sd-btn primary" label="+ Track bet" />
+        </div>
+      )}
     </DrawerShell>
   );
 }

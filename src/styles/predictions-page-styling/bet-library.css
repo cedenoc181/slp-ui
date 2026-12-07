@@ -804,3 +804,34 @@ select.bl-input { appearance: none; cursor: pointer; }
   .bl-live-body { margin-left: 0; width: 100%; }
 }
 
+
+/* Winter-league "Track bet" (TrackWinterBet.jsx) and league badges / filters */
+.twb-done { font-size: 0.72rem; font-weight: 700; color: #4ade80; }
+.twb-done a { color: #67e8f9; }
+
+.bl-league-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.9rem; }
+.bl-league-badge {
+  display: inline-block; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.05em; line-height: 1.5;
+  color: rgba(255, 255, 255, 0.7); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; padding: 0 0.3rem;
+}
+.bl-league-badge.winter { color: #67e8f9; border-color: rgba(103, 232, 249, 0.4); }
+.bl-perf-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.bl-perf-title { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); }
+.bl-perf-toggle { width: auto; }
+.bl-by-league { margin: 0.25rem 0 1.25rem; }
+.bl-by-league-title { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); margin-bottom: 0.3rem; }
+.bl-by-league-wrap { overflow-x: auto; }
+.bl-by-league table { width: 100%; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.bl-by-league th, .bl-by-league td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(255, 255, 255, 0.07); white-space: nowrap; }
+.bl-by-league th { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(255, 255, 255, 0.45); }
+.bl-by-league tbody tr { cursor: pointer; }
+.bl-by-league tbody tr:hover, .bl-by-league tbody tr:focus-visible { background: rgba(255, 255, 255, 0.04); outline: none; }
+.bl-by-league tbody tr.active { background: rgba(103, 232, 249, 0.08); }
+.bl-by-league td.pos { color: #4ade80; } .bl-by-league td.neg { color: #f87171; }
+.bl-perf-toggle .bl-seg-btn { white-space: nowrap; }
+.bl-input-static { display: flex; align-items: center; color: rgba(255, 255, 255, 0.75); cursor: default; }
+
+/* Required odds: an empty box isn't mistaken for a filled one */
+.bl-input--required { border-color: rgba(251, 191, 36, 0.6); }
+.bl-field-hint--warn { color: #fbbf24; }
+.bl-footer-why { margin-right: auto; align-self: center; font-size: 0.74rem; color: #fbbf24; }

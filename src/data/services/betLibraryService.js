@@ -30,15 +30,32 @@
  *   isFade:         boolean,                // bet is against Scout AI's side
  *   grade:          object | null,          // opaque auto-settle descriptor
  *   gameStartEpoch: number | null,          // first-pitch epoch ms (settle delay)
+ *   league:         'MLB' | 'LIDOM' | 'LVBP' | 'LMP' | 'LBPRC' | 'CS',   // omitted = MLB
  *   status:         'pending' | 'won' | 'lost' | 'push',
  *   settledAt:      ISO string | null
  * }
+ *
+ * Winter-league (CBPC) bets carry league (uppercase) and a Stats API gamePk like
+ * MLB bets; only moneyline is supported, graded by
+ * { type: 'moneyline', teamId (CBPC team id), league (lowercase slug) }.
+ * summary(correlation) reads the server's per-league record:
+ * GET /api/v1/bet-library/summary?correlation=taken|watchlist.
  */
 
 import { API_BASE_URL, IS_DEV, LOCAL_URL } from '../config/apiConfig';
 import { getAccessToken } from './userAuthService';
 
 const LS_KEY   = 'spa_bet_library_v1';
+
+// Winter leagues a bet can belong to, in display order (CS = Caribbean Series).
+export const WINTER_BET_LEAGUES = ['LIDOM', 'LVBP', 'LMP', 'LBPRC', 'CS'];
+/** A bet's league; bets saved before leagues existed are MLB. */
+export const betLeague = (bet) => String(bet?.league || 'MLB').toUpperCase();
+export const isWinterBet = (bet) => betLeague(bet) !== 'MLB';
+
+// Display labels for a bet's correlation. The API value stays 'watchlist';
+// it reads "Tracking (not placed)" so it isn't confused with the Watchlist.
+export const CORR_LABEL = { taken: 'Taken', watchlist: 'Tracking (not placed)' };
 const API_BASE = '/api/v1/bet-library';
 
 // Mirrors apiService.js's local→remote fallback (dev only). betLibraryFetch
@@ -128,6 +145,7 @@ function buildPayload(bet) {
     isFade:         bet.isFade === true,
     grade:          bet.grade ?? null,
     gameStartEpoch: bet.gameStartEpoch ?? null,
+    league:         betLeague(bet),
     status:         bet.status ?? 'pending',
   };
 }
@@ -141,6 +159,7 @@ function mapRecord(r) {
   if (!r) return r;
   const rec = { ...r };
   if (rec.correlation === 'watched') rec.correlation = 'watchlist'; // legacy
+  rec.league = betLeague(rec);
   return rec;
 }
 
@@ -296,6 +315,11 @@ class LocalBetLibrary {
     writeAll([]);
     return true;
   }
+
+  /** Not available offline: the page falls back to its local summary. */
+  async summary() {
+    return null;
+  }
 }
 
 // ── REST backend (per-user, any signed-in user) ───────────────────────────────
@@ -333,6 +357,16 @@ class ApiBetLibrary {
   async clear() {
     await betLibraryFetch(API_BASE, 'DELETE');
     return true;
+  }
+
+  /**
+   * GET /api/v1/bet-library/summary?correlation=taken|watchlist →
+   * { correlation, overall, winterLeagues, byLeague: { MLB, LIDOM, … } }, each
+   * { bets, won, lost, push, pending, winRate, units, roi } (winRate / roi null
+   * when nothing is settled; byLeague holds only leagues with bets).
+   */
+  async summary(correlation = 'taken') {
+    return betLibraryFetch(`${API_BASE}/summary?correlation=${encodeURIComponent(correlation)}`, 'GET');
   }
 }
 

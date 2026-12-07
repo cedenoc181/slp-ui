@@ -1,12 +1,15 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import betLibraryService, { unitProfit, betPL, summarize } from '../../../data/services/betLibraryService';
+import betLibraryService, { unitProfit, betPL, summarize, WINTER_BET_LEAGUES, betLeague, isWinterBet, CORR_LABEL } from '../../../data/services/betLibraryService';
 import predictionsService from '../../../data/services/predictionsService';
 import scheduleService from '../../../data/services/scheduleService';
 import gamesService from '../../../data/services/gamesService';
-import { buildMatchupCandidates } from '../../../data/services/matchupBets';
+import { buildMatchupCandidates, buildWinterCandidates } from '../../../data/services/matchupBets';
+import cbpcService from '../../../data/services/cbpcService';
+import cbpcAdminService from '../../../data/services/cbpcAdminService';
+import { CBPC_LEAGUES, CBPC_SLUGS } from '../../../data/constants/cbpcConstants';
 import { isGameFinal, gameStartEpoch } from '../../../data/services/betGrader';
 import { buildLiveTracker, getPlayerPropActual, getPitcherLineWatch, isGameLive } from '../../../data/services/liveBetTracker';
 import { fetchBoxPlayers, settlePendingBets } from '../../../data/services/betSettlement';
@@ -112,10 +115,16 @@ const EMPTY_FORM = {
   gradeMeta: null,         // how to auto-settle this bet (set on selection)
 };
 
-function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
+// Winter-league games (today only, ET, every league incl. the Serie del
+// Caribe) offered in the matchup picker. Moneyline is the only market.
+const winterStart = (g) => (g.start_time_tbd ? null : (Date.parse(g.game_datetime_utc) || null));
+
+function AddBetModal({ onClose, onSave, matchups = [], gamesById = {}, winterMatchups = [], winterById = {} }) {
+  const { isPremium, isAdmin } = useAuth();
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [matchupMode, setMatchupMode] = useState(matchups.length ? 'select' : 'custom');
+  const [matchupMode, setMatchupMode] = useState(matchups.length || winterMatchups.length ? 'select' : 'custom');
+  const winterGame = form.gamePk != null ? winterById[form.gamePk] : null;
 
   // Selection typeahead — candidate bets for the chosen matchup
   const [candidates, setCandidates] = useState([]);
@@ -138,8 +147,9 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
       setForm(f => ({ ...f, ...cleared, matchup: '', gamePk: null }));
       return;
     }
-    const g = matchups.find(m => String(m.gamePk) === val);
-    setForm(f => ({ ...f, ...cleared, matchup: g ? g.value : '', gamePk: g ? g.gamePk : null }));
+    const g = matchups.find(m => String(m.gamePk) === val) || winterMatchups.find(m => String(m.gamePk) === val);
+    // Winter games: moneyline only.
+    setForm(f => ({ ...f, ...cleared, matchup: g ? g.value : '', gamePk: g ? g.gamePk : null, ...(g?.winter ? { market: 'Moneyline' } : {}) }));
   };
 
   // Fetch + build candidate bets whenever the selected game changes.
@@ -150,6 +160,20 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
     if (form.gamePk == null) { setCandidates([]); return; }
     let cancelled = false;
     setCandLoading(true);
+    // Winter game: both moneylines, with the Scout AI report's side flagged.
+    const wg = winterById[form.gamePk];
+    if (wg) {
+      const hasModel = isPremium && wg.slug !== 'cs';
+      (hasModel ? cbpcAdminService.getMoneyline(wg.slug, wg.date).catch(() => null) : Promise.resolve(null))
+        .then(data => {
+          if (cancelled) return;
+          const prediction = (data?.games || []).find(x => String(x.game_pk) === String(wg.game_pk)) || null;
+          setCandidates(buildWinterCandidates({ game: wg, prediction, showMarket: isAdmin }));
+          setCandLoading(false);
+          setSelOpen(true);
+        });
+      return () => { cancelled = true; };
+    }
     Promise.allSettled([
       predictionsService.getPitchersTodayOdds(),
       predictionsService.getPitchersToday(),
@@ -165,7 +189,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
       setCandLoading(false);
     });
     return () => { cancelled = true; };
-  }, [form.gamePk, gamesById]);
+  }, [form.gamePk, gamesById, winterById, isPremium, isAdmin]);
 
   const selQuery = form.selection.trim().toLowerCase();
   // Scope suggestions to the chosen market, then narrow by the typed query.
@@ -199,7 +223,13 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
     setSelOpen(false);
   };
 
-  const valid = form.selection.trim() && form.odds !== '' && !Number.isNaN(Number(form.odds));
+  const oddsOk = form.odds !== '' && !Number.isNaN(Number(form.odds)) && Math.abs(Number(form.odds)) >= 100;
+  const valid = form.selection.trim() && oddsOk;
+  // Why Track bet is off (shown in the footer), so an empty odds box isn't a mystery.
+  const blockedBy = !form.selection.trim() ? 'Pick a selection to track.'
+    : !oddsOk ? (form.odds === '' ? 'Enter the odds you got to track this bet.' : 'Odds must be American odds, e.g. +120 or -135.')
+    : null;
+  const needOdds = !!form.selection.trim() && !oddsOk;
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -214,8 +244,9 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
   const submit = async () => {
     if (!valid || saving) return;
     setSaving(true);
-    const game = form.gamePk != null ? gamesById[form.gamePk] : null;
+    const game = form.gamePk != null && !winterGame ? gamesById[form.gamePk] : null;
     await onSave({
+      ...(winterGame ? { league: (CBPC_LEAGUES[winterGame.slug]?.code || winterGame.slug).toUpperCase() } : {}),
       correlation: form.correlation,
       matchup:     form.matchup.trim(),
       market:      form.market,
@@ -228,7 +259,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
       gamePk:      form.gamePk ?? null,
       isFade:      form.isFade,
       grade:       form.gradeMeta,
-      gameStartEpoch: game ? gameStartEpoch(game) : null,
+      gameStartEpoch: winterGame ? winterStart(winterGame) : game ? gameStartEpoch(game) : null,
       status:      'pending',
     });
     setSaving(false);
@@ -260,14 +291,14 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
                   className={`bl-seg-btn${form.correlation === c ? ' active' : ''} corr-${c}`}
                   onClick={() => setForm(f => ({ ...f, correlation: c }))}
                 >
-                  {c === 'taken' ? '✓ Taken' : '👁 Watchlist'}
+                  {c === 'taken' ? `✓ ${CORR_LABEL.taken}` : `👁 ${CORR_LABEL.watchlist}`}
                 </button>
               ))}
             </div>
             <span className="bl-field-hint">
               {form.correlation === 'taken'
                 ? 'Counts toward your tracked P/L.'
-                : "On your watchlist — a bet you were interested in but didn't place. Not counted in your taken P/L."}
+                : "Tracking (not placed): a bet you were interested in but didn't place. Not counted in your taken P/L."}
             </span>
           </div>
 
@@ -281,15 +312,32 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
                   onChange={onMatchupSelect}
                 >
                   <option value="">Select today's matchup…</option>
-                  {matchups.map(m => (
-                    <option key={m.gamePk} value={String(m.gamePk)}>{m.label}</option>
-                  ))}
+                  {matchups.length > 0 && (
+                    <optgroup label="MLB · today">
+                      {matchups.map(m => (
+                        <option key={m.gamePk} value={String(m.gamePk)}>{m.label}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {/* Winter games grouped by league, like the Standings league picker. */}
+                  {CBPC_SLUGS.map(slug => {
+                    const games = winterMatchups.filter(m => m.slug === slug);
+                    if (!games.length) return null;
+                    const lg = CBPC_LEAGUES[slug];
+                    return (
+                      <optgroup key={slug} label={lg.isNations ? `${lg.name} · moneyline` : `${lg.code} · ${lg.country} · moneyline`}>
+                        {games.map(m => (
+                          <option key={`w-${m.gamePk}`} value={String(m.gamePk)}>{m.label}</option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
                   <option value="__custom">＋ Custom matchup…</option>
                 </select>
               ) : (
                 <div className="bl-matchup-custom">
                   <input className="bl-input" placeholder="NYY @ BOS" value={form.matchup} onChange={set('matchup')} />
-                  {matchups.length > 0 && (
+                  {(matchups.length > 0 || winterMatchups.length > 0) && (
                     <button type="button" className="bl-link-btn" onClick={() => setMatchupMode('select')}>
                       Use today's list
                     </button>
@@ -299,6 +347,10 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
             </div>
             <div className="bl-field">
               <label className="bl-field-label">Market</label>
+              {winterGame ? (
+                // Winter leagues: moneyline is the only market offered.
+                <div className="bl-input bl-input-static" aria-readonly="true">Moneyline</div>
+              ) : (
               <select
                 className="bl-input"
                 value={form.market}
@@ -312,6 +364,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
               >
                 {MARKETS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
+              )}
             </div>
           </div>
 
@@ -320,7 +373,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
             <div className="bl-combo">
               <input
                 className="bl-input"
-                placeholder={form.gamePk != null ? 'Type a team, pitcher, or batter…' : 'Boston Red Sox ML · Over 7.5 · Skubal Over 6.5 K'}
+                placeholder={winterGame ? 'Pick a team…' : form.gamePk != null ? 'Type a team, pitcher, or batter…' : 'Boston Red Sox ML · Over 7.5 · Skubal Over 6.5 K'}
                 value={form.selection}
                 onChange={(e) => { setForm(f => ({ ...f, selection: e.target.value, isFade: false, gradeMeta: null })); setSelTyping(true); setSelOpen(true); }}
                 onFocus={() => setSelOpen(true)}
@@ -352,7 +405,7 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
                             {c.selection}
                             {c.scoutPick && <span className="bl-combo-scout-tag">✨ Scout AI lean</span>}
                           </span>
-                          <span className="bl-combo-item-market">{c.market}</span>
+                          {!winterGame && <span className="bl-combo-item-market">{c.market}</span>}
                         </span>
                         <span className="bl-combo-item-nums">
                           {c.odds != null && <span className={`bl-combo-odds ${c.odds > 0 ? 'pos' : 'neg'}`}>{fmtOdds(c.odds)}</span>}
@@ -366,6 +419,11 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
             </div>
             {form.isFade ? (
               <span className="bl-fade-flag">⚠ Fade — this bet is against Scout AI's recommended side</span>
+            ) : winterGame ? (
+              <span className="bl-field-hint">
+                Winter-league moneyline. ✨ marks the team the Scout AI report lines up with.
+                {candidates.length > 0 && candidates.every(c => c.odds == null) ? ' Enter the odds you actually got.' : ''}
+              </span>
             ) : form.gamePk != null && (
               <span className="bl-field-hint">
                 Suggestions from this matchup's predictions — picking one auto-fills odds, probability, and EV.
@@ -375,8 +433,21 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
 
           <div className="bl-field-row">
             <div className="bl-field">
-              <label className="bl-field-label">Odds *</label>
-              <input className="bl-input" placeholder="-145" value={form.odds} onChange={set('odds')} inputMode="numeric" />
+              <label className="bl-field-label" htmlFor="bl-odds">Odds *</label>
+              <input
+                id="bl-odds"
+                className={`bl-input${needOdds ? ' bl-input--required' : ''}`}
+                placeholder="e.g. +120"
+                value={form.odds}
+                onChange={set('odds')}
+                inputMode="numeric"
+                aria-invalid={needOdds}
+              />
+              {needOdds && form.odds === '' && (
+                <span className="bl-field-hint bl-field-hint--warn">
+                  {winterGame ? 'No tradable price to pre-fill. Enter the price you got.' : 'Enter the price you got.'}
+                </span>
+              )}
             </div>
             <div className="bl-field">
               <label className="bl-field-label">Model prob %</label>
@@ -424,8 +495,9 @@ function AddBetModal({ onClose, onSave, matchups = [], gamesById = {} }) {
         </div>
 
         <div className="bl-modal-footer">
+          {blockedBy && <span className="bl-footer-why">{blockedBy}</span>}
           <button className="bl-btn ghost" onClick={onClose}>Cancel</button>
-          <button className="bl-btn primary" onClick={submit} disabled={!valid || saving}>
+          <button className="bl-btn primary" onClick={submit} disabled={!valid || saving} title={blockedBy || undefined}>
             {saving ? 'Saving…' : 'Track bet'}
           </button>
         </div>
@@ -485,7 +557,7 @@ function BetRow({ bet, onStatus, onRemove, liveTracker, actual, lineWatch }) {
       <div className="bl-row-main">
         {/* Correlation badge */}
         <span className={`bl-corr-badge corr-${bet.correlation}`}>
-          {bet.correlation === 'taken' ? '✓ Taken' : '👁 Watchlist'}
+          {bet.correlation === 'taken' ? `✓ ${CORR_LABEL.taken}` : `👁 ${CORR_LABEL.watchlist}`}
         </span>
         {bet.isFade && <span className="bl-fade-tag">FADE</span>}
 
@@ -494,6 +566,7 @@ function BetRow({ bet, onStatus, onRemove, liveTracker, actual, lineWatch }) {
           <span className="bl-row-selection">{bet.selection || '—'}</span>
           <span className="bl-row-meta">
             {bet.market && <span className="bl-row-market">{bet.market}</span>}
+            <span className={`bl-league-badge${isWinterBet(bet) ? ' winter' : ''}`}>{betLeague(bet)}</span>
             {bet.matchup && <span className="bl-row-matchup">{bet.matchup}</span>}
           </span>
         </div>
@@ -593,9 +666,30 @@ function BetRow({ bet, onStatus, onRemove, liveTracker, actual, lineWatch }) {
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+// League scopes: ALL, MLB, CBPC (every winter league) or one winter league.
+const SCOPES = ['ALL', 'MLB', 'CBPC', ...WINTER_BET_LEAGUES];
+const scopeLabel = (sc) => (sc === 'ALL' ? 'All leagues' : sc === 'CBPC' ? 'Winter leagues' : sc);
+function inScope(bet, sc) {
+  if (sc === 'ALL') return true;
+  if (sc === 'CBPC') return isWinterBet(bet);
+  return betLeague(bet) === sc;
+}
+// Local fallback in the server summary's shape (used if /summary fails).
+function localRecord(list) {
+  const s = summarize(list);
+  const settled = s.wins + s.losses + s.pushes;
+  return {
+    bets: s.total, won: s.wins, lost: s.losses, push: s.pushes, pending: s.pending,
+    winRate: s.winRate, units: Math.round(s.units * 100) / 100,
+    roi: settled ? (s.units / settled) * 100 : null,
+  };
+}
+const EMPTY_RECORD = { bets: 0, won: 0, lost: 0, push: 0, pending: 0, winRate: null, units: 0, roi: null };
+const recordStr = (r) => `${r.won ?? 0}-${r.lost ?? 0}-${r.push ?? 0}`;
+
 const CORR_FILTERS = [
   { key: 'taken',     label: 'Taken' },
-  { key: 'watchlist', label: 'Watchlist' },
+  { key: 'watchlist', label: CORR_LABEL.watchlist },
   { key: 'all',       label: 'All' },
 ];
 
@@ -614,6 +708,26 @@ export default function BetLibrary() {
   const [liveByPk, setLiveByPk] = useState({}); // gamePk → { game, boxscore, batters, pitchers }
   const [propActuals, setPropActuals] = useState({}); // betId → actual stat the player got
   const [pitcherOddsByPk, setPitcherOddsByPk] = useState({}); // gamePk → /pitchers/today/odds game node
+  const [winterMatchups, setWinterMatchups] = useState([]);
+  const [winterById, setWinterById] = useState({});
+  // League filter (?league=MLB|CBPC|LIDOM…) and the per-league summary.
+  const [params, setParams] = useSearchParams();
+  const scopeParam = (params.get('league') || '').toUpperCase();
+  const scope = SCOPES.includes(scopeParam) ? scopeParam : 'ALL';
+  const setScope = (sc) => {
+    const next = new URLSearchParams(params);
+    if (sc === 'ALL') next.delete('league'); else next.set('league', sc);
+    setParams(next, { replace: true });
+  };
+  const [sumCorr, setSumCorr] = useState('taken'); // summary: taken | watchlist
+  const sumCorrRef = useRef(sumCorr);
+  sumCorrRef.current = sumCorr;
+  const [serverSummary, setServerSummary] = useState(null);
+  const loadSummary = useCallback(async (c = sumCorrRef.current) => {
+    try { setServerSummary(await betLibraryService.summary(c)); }
+    catch { setServerSummary(null); }
+  }, []);
+  useEffect(() => { loadSummary(sumCorr); }, [sumCorr, loadSummary]);
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
@@ -649,6 +763,36 @@ export default function BetLibrary() {
       .catch(() => { setMatchups([]); setGamesById({}); });
   }, []);
 
+  // Winter-league games for the Track-a-bet modal: today's (ET) only, like the
+  // MLB list, in every league (moneyline only), unfinished, by first pitch.
+  useEffect(() => {
+    let alive = true;
+    const isOver = (s = '') => /^(final|game over|completed|postponed|cancell?ed)/i.test(s);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    Promise.all(CBPC_SLUGS.map(slug => cbpcService.getTodayGames(slug)
+      .then(list => (Array.isArray(list) ? list : []).map(g => ({ ...g, slug })))
+      .catch(() => [])))
+      .then(lists => {
+        if (!alive) return;
+        const byPk = {};
+        lists.flat().forEach(g => {
+          if (g.game_pk != null && !isOver(g.status) && (!g.date || g.date === today) && !byPk[g.game_pk]) byPk[g.game_pk] = g;
+        });
+        const sorted = Object.values(byPk).sort((a, b) =>
+          (Date.parse(a.game_datetime_utc) || 0) - (Date.parse(b.game_datetime_utc) || 0) || ((a.game_number ?? 1) - (b.game_number ?? 1)));
+        setWinterById(byPk);
+        setWinterMatchups(sorted.map(g => {
+          const value = `${g.away_team_abbr} @ ${g.home_team_abbr}`;
+          const code = CBPC_LEAGUES[g.slug]?.code || g.slug.toUpperCase();
+          const when = g.start_time_tbd || !g.game_datetime_utc ? 'Time TBD'
+            : new Date(g.game_datetime_utc).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          return { gamePk: g.game_pk, value, winter: true, slug: g.slug, code, label: `${value}${g.game_number === 2 ? ' (G2)' : ''} · ${when}` };
+        }));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   // Auth gate — every signed-in user has their own library.
   useEffect(() => {
     if (loading) return;
@@ -657,7 +801,10 @@ export default function BetLibrary() {
     }
   }, [loading, isAuthenticated, navigate]);
 
+  // Reloads the list and the per-league summary (after any create, status
+  // change, delete, clear or auto-settle).
   const refresh = useCallback(async () => {
+    loadSummary();
     try {
       const all = await betLibraryService.list();
       setBets(all);
@@ -667,7 +814,7 @@ export default function BetLibrary() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [loadSummary]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -881,10 +1028,11 @@ export default function BetLibrary() {
     await refresh();
   }, [refresh]);
 
-  // Correlation-filtered set drives the summary; status filter is view-only.
+  // League scope first, then correlation; the status filter is view-only.
+  const leagueBets = useMemo(() => bets.filter(b => inScope(b, scope)), [bets, scope]);
   const corrBets = useMemo(
-    () => corr === 'all' ? bets : bets.filter(b => b.correlation === corr),
-    [bets, corr]
+    () => corr === 'all' ? leagueBets : leagueBets.filter(b => b.correlation === corr),
+    [leagueBets, corr]
   );
 
   const visible = useMemo(
@@ -892,8 +1040,27 @@ export default function BetLibrary() {
     [corrBets, statusFilter]
   );
 
-  const summary = useMemo(() => summarize(corrBets), [corrBets]);
-  const corrLabel = corr === 'all' ? 'all bets' : `${corr} bets`;
+  // Performance for the selected scope from /summary (local fallback if it failed).
+  const record = useMemo(() => {
+    if (serverSummary) {
+      if (scope === 'ALL') return serverSummary.overall || EMPTY_RECORD;
+      if (scope === 'CBPC') return serverSummary.winterLeagues || EMPTY_RECORD;
+      return serverSummary.byLeague?.[scope] || EMPTY_RECORD;
+    }
+    return localRecord(leagueBets.filter(b => b.correlation === sumCorr));
+  }, [serverSummary, scope, leagueBets, sumCorr]);
+  const byLeague = useMemo(() => {
+    const order = ['MLB', ...WINTER_BET_LEAGUES];
+    if (serverSummary?.byLeague) {
+      return Object.entries(serverSummary.byLeague)
+        .sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
+    }
+    const mine = bets.filter(b => b.correlation === sumCorr);
+    return order.map(code => [code, mine.filter(b => betLeague(b) === code)])
+      .filter(([, list]) => list.length).map(([code, list]) => [code, localRecord(list)]);
+  }, [serverSummary, bets, sumCorr]);
+  const leagueChips = ['ALL', 'MLB', 'CBPC', ...WINTER_BET_LEAGUES.filter(code => code === scope || bets.some(b => betLeague(b) === code))];
+  const chooseCorr = (c) => { setCorr(c); if (c !== 'all') setSumCorr(c); };
 
   if (loading || !isAuthenticated) return null;
 
@@ -904,7 +1071,7 @@ export default function BetLibrary() {
           <div className="bl-toolbar-copy">
             <span className="bl-admin-tag">Your P&amp;L Tracker</span>
             <p className="bl-toolbar-sub">
-              A library of the bets you've taken or watchlisted — with the Scout AI prompt, odds, and
+              A library of the bets you've taken or are tracking without placing — with the Scout AI prompt, odds, and
               model probability captured at pick time. Flat 1-unit staking; ROI is computed from the odds.
             </p>
           </div>
@@ -918,36 +1085,77 @@ export default function BetLibrary() {
           </div>
         )}
 
-        {/* Summary dashboard — reflects the active correlation filter */}
+        {/* League filter: every league lives on this one page. */}
+        <div className="bl-league-chips" role="group" aria-label="League">
+          {leagueChips.map(sc => (
+            <button key={sc} type="button" className={`bl-filter-btn${scope === sc ? ' active' : ''}`} aria-pressed={scope === sc}
+              onClick={() => setScope(sc)}>
+              {sc === 'ALL' ? 'All' : sc === 'CBPC' ? 'Winter leagues' : sc}
+            </button>
+          ))}
+        </div>
+
+        {/* Performance for the selected league scope (server /summary), taken or watchlist */}
+        <div className="bl-perf-head">
+          <span className="bl-perf-title">Performance · {scopeLabel(scope)}</span>
+          <div className="bl-seg bl-perf-toggle" role="group" aria-label="Summary correlation">
+            {['taken', 'watchlist'].map(c => (
+              <button key={c} type="button" className={`bl-seg-btn${sumCorr === c ? ' active' : ''} corr-${c}`}
+                onClick={() => { setSumCorr(c); setCorr(c); }}>
+                {CORR_LABEL[c]}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="bl-summary">
           <StatCard
-            label={`Net P/L · ${corrLabel}`}
-            value={fmtUnits(summary.units)}
-            sub={summary.settled ? `${summary.settled} settled` : 'no settled bets'}
-            tone={plClass(summary.units)}
+            label={`Net P/L · ${CORR_LABEL[sumCorr]}`}
+            value={fmtUnits(record.units ?? 0)}
+            sub={record.won + record.lost + record.push ? `${record.won + record.lost + record.push} settled` : 'no settled bets'}
+            tone={plClass(record.units ?? 0)}
           />
           <StatCard
             label="ROI"
-            value={summary.roi != null ? fmtPct(summary.roi) : '—'}
-            sub="per unit risked"
-            tone={summary.roi == null ? null : plClass(summary.roi)}
+            value={record.roi != null ? fmtPct(record.roi) : '—'}
+            sub="per unit staked"
+            tone={record.roi == null ? null : plClass(record.roi)}
           />
-          <StatCard
-            label="Record"
-            value={`${summary.wins}-${summary.losses}${summary.pushes ? `-${summary.pushes}` : ''}`}
-            sub="W-L-P"
-          />
+          <StatCard label="Record" value={recordStr(record)} sub="W-L-P" />
           <StatCard
             label="Win rate"
-            value={summary.winRate != null ? fmtPct(summary.winRate) : '—'}
+            value={record.winRate != null ? fmtPct(record.winRate) : '—'}
             sub="excl. pushes"
           />
-          <StatCard
-            label="Pending"
-            value={summary.pending}
-            sub={`${summary.total} tracked`}
-          />
+          <StatCard label="Pending" value={record.pending ?? 0} sub={`${record.bets ?? 0} tracked`} />
         </div>
+
+        {byLeague.length > 0 && (
+          <div className="bl-by-league">
+            <div className="bl-by-league-title">By league</div>
+            <div className="bl-by-league-wrap">
+              <table>
+                <thead>
+                  <tr><th>League</th><th>W-L-P</th><th>Win %</th><th>Units</th><th>ROI</th><th>Pending</th></tr>
+                </thead>
+                <tbody>
+                  {byLeague.map(([code, r]) => (
+                    <tr key={code} className={scope === code ? 'active' : ''} tabIndex={0} role="button"
+                      aria-label={`Show ${code} bets`}
+                      onClick={() => setScope(code)}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setScope(code); } }}>
+                      <td><span className={`bl-league-badge${code !== 'MLB' ? ' winter' : ''}`}>{code}</span></td>
+                      <td>{recordStr(r)}</td>
+                      <td>{r.winRate != null ? fmtPct(r.winRate) : '—'}</td>
+                      <td className={plClass(r.units ?? 0)}>{fmtUnits(r.units ?? 0)}</td>
+                      <td className={r.roi == null ? '' : plClass(r.roi)}>{r.roi != null ? fmtPct(r.roi) : '—'}</td>
+                      <td>{r.pending ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* Filters */}
         <div className="bl-filters">
@@ -956,11 +1164,11 @@ export default function BetLibrary() {
               <button
                 key={f.key}
                 className={`bl-filter-btn${corr === f.key ? ' active' : ''}`}
-                onClick={() => setCorr(f.key)}
+                onClick={() => chooseCorr(f.key)}
               >
                 {f.label}
                 <span className="bl-filter-count">
-                  {f.key === 'all' ? bets.length : bets.filter(b => b.correlation === f.key).length}
+                  {f.key === 'all' ? leagueBets.length : leagueBets.filter(b => b.correlation === f.key).length}
                 </span>
               </button>
             ))}
@@ -988,12 +1196,16 @@ export default function BetLibrary() {
           <div className="bl-empty">
             <span className="bl-empty-icon">📒</span>
             <p className="bl-empty-title">
-              {bets.length === 0 ? 'No bets tracked yet' : 'Nothing matches this filter'}
+              {bets.length === 0 ? 'No bets tracked yet'
+                : leagueBets.length === 0 ? `No ${scope === 'CBPC' ? 'winter-league' : scope} bets tracked yet.`
+                : 'Nothing matches this filter'}
             </p>
             <p className="bl-empty-sub">
               {bets.length === 0
                 ? 'Track a pick you like to start building your P/L record.'
-                : 'Try a different correlation or status filter.'}
+                : leagueBets.length === 0
+                  ? 'Bets you track for this league will show up here.'
+                  : 'Try a different correlation or status filter.'}
             </p>
             {bets.length === 0 && (
               <button className="bl-btn primary" onClick={() => setAdding(true)}>+ Track your first bet</button>
@@ -1029,7 +1241,10 @@ export default function BetLibrary() {
         </p>
       </div>
 
-      {adding && <AddBetModal onClose={() => setAdding(false)} onSave={handleAdd} matchups={matchups} gamesById={gamesById} />}
+      {adding && (
+        <AddBetModal onClose={() => setAdding(false)} onSave={handleAdd} matchups={matchups} gamesById={gamesById}
+          winterMatchups={winterMatchups} winterById={winterById} />
+      )}
     </div>
   );
 }
