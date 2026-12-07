@@ -43,6 +43,8 @@ import AdminPage from './components/pages/Admin/AdminPage';
 import ArticleEditor from './components/pages/Admin/ArticleEditor';
 import ModelPerformancePage from './components/pages/Admin/ModelPerformancePage';
 import WinterMoneylinePage from './components/pages/Admin/WinterMoneylinePage';
+import MarketWatchBoard from './components/pages/MarketWatch/MarketWatchBoard';
+import MarketWatchGame from './components/pages/MarketWatch/MarketWatchGame';
 import PredictionAuditPage from './components/pages/Admin/PredictionAuditPage';
 import CampaignsPage from './components/pages/Admin/CampaignsPage';
 
@@ -175,6 +177,13 @@ function AppFrame({ children }) {
   return isAuthenticated ? <TerminalShell>{children}</TerminalShell> : children;
 }
 
+// Admin-only pages that should look like they don't exist to anyone else.
+function AdminOr404({ children }) {
+  const { isAdmin, loading } = useAuth();
+  if (loading) return null;
+  return isAdmin ? children : <NotFound />;
+}
+
 // Home page component
 function HomePage() {
   return (
@@ -226,6 +235,9 @@ const PAGE_TITLES = [
   { path: '/admin/edit/:id',          title: 'Admin – Edit Article' },
   { path: '/admin/prediction-audit',  title: 'Admin – Prediction Audit' },
   { path: '/admin/winter-moneyline',  title: 'Admin – Winter League Moneyline' },
+  { path: '/market-watch',            title: 'Market Watch' },
+  { path: '/market-watch/:gamePk',    title: 'Market Watch Game' },
+  { path: '/market-watch/cbpc/:gamePk', title: 'Market Watch Winter Game' },
   { path: '/predictions',             title: 'Predictions' },
   { path: '/predictions/games',       title: 'Game Props' },
   { path: '/predictions/pitchers',    title: 'Pitcher Props' },
@@ -386,6 +398,10 @@ function App() {
           <Route path="/admin/campaigns" element={<CampaignsPage />} />
           {/* Admin only: the server also answers 403 to non-admins. */}
           <Route path="/admin/winter-moneyline" element={<ProtectedRoute require="admin"><WinterMoneylinePage /></ProtectedRoute>} />
+          {/* Market Watch: admins only; anyone else gets the normal 404 (the API also answers 403). */}
+          <Route path="/market-watch" element={<AdminOr404><MarketWatchBoard /></AdminOr404>} />
+          <Route path="/market-watch/:gamePk" element={<AdminOr404><MarketWatchGame /></AdminOr404>} />
+          <Route path="/market-watch/cbpc/:gamePk" element={<AdminOr404><MarketWatchGame sport="cbpc" /></AdminOr404>} />
 
           {/* Unsubscribe route */}
           <Route path="/unsubscribe" element={<UnsubscribePage />} />

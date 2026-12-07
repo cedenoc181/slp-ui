@@ -1,6 +1,6 @@
 {
     "version": "1.0",
-    "updatedAt": "2025-11-05",
+    "updatedAt": "2026-12-06",
     "terms": [
       {
         "id": 1,
@@ -556,8 +556,8 @@
         "term": "CLV",
         "fullName": "Closing Line Value",
         "category": "Sports Betting",
-        "definition": "Difference between your bet’s odds and the market’s closing odds.",
-        "example": "Betting Over 8.0 that closes 8.5 shows positive CLV."
+        "definition": "How much better an early price was than the closing price (the last price before first pitch).",
+        "example": "Taking NYY +130 early when it closes +110 is positive CLV."
       },
       {
         "id": 68,
@@ -808,6 +808,40 @@
         "category": "Data Engineering",
         "definition": "Relational database used for storing structured data.",
         "example": "Games, markets, and features stored in normalized tables."
+      },
+      {
+        "id": 99,
+        "term": "Opening Line",
+        "fullName": "Opening Line",
+        "category": "Sports Betting",
+        "definition": "The first price a book posts for a game.",
+        "example": "A game that opens NYY -130 and moves to -150 got more expensive on the Yankees."
+      },
+      {
+        "id": 100,
+        "term": "Current Line",
+        "fullName": "Current Line",
+        "category": "Sports Betting",
+        "definition": "The latest price for a game, side or total.",
+        "example": "Market Watch compares the current line with the opening line and the model's fair price."
+      },
+      {
+        "id": 101,
+        "term": "Fair Price",
+        "fullName": "Fair Price (Model Price)",
+        "category": "Sports Betting",
+        "definition": "The model's price for a side, from its win or cover probability.",
+        "formula": "p ≥ 50%: −100·p/(1−p); p < 50%: +100·(1−p)/p",
+        "example": "A 60% win probability is a fair price of −150."
+      },
+      {
+        "id": 102,
+        "term": "Edge",
+        "fullName": "Model Edge",
+        "category": "Sports Betting",
+        "definition": "The gap between the model's probability and the market's (vig removed), in percentage points.",
+        "formula": "Model probability − de-vigged market probability",
+        "example": "Model 52%, market 48% (no vig): +4.0% edge."
       }
     ]
   }

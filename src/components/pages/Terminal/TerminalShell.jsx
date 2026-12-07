@@ -37,6 +37,7 @@ const ICONS = {
   globe:  <><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3a14 14 0 0 1 0 18" /><path d="M12 3a14 14 0 0 0 0 18" /></>,
   cal:    <><rect x="3" y="4" width="18" height="17" rx="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="16" y1="2" x2="16" y2="6" /></>,
   book:   <><path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4z" /><path d="M20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z" /></>,
+  pulse:  <polyline points="3 12 7 12 10 5 14 19 17 12 21 12" />,
   gear:   <><circle cx="12" cy="12" r="3" /><path d="M19.4 13a7.9 7.9 0 000-2l2-1.5-2-3.4-2.4 1a8 8 0 00-1.7-1l-.3-2.6h-4l-.3 2.6a8 8 0 00-1.7 1l-2.4-1-2 3.4L6.6 11a7.9 7.9 0 000 2l-2 1.5 2 3.4 2.4-1a8 8 0 001.7 1l.3 2.6h4l.3-2.6a8 8 0 001.7-1l2.4 1 2-3.4z" /></>,
 };
 
@@ -53,6 +54,8 @@ const PAGES = [
   { id: 'standings',   label: 'Standings',        icon: 'list',   to: '/standings',                 match: ['/standings'] },
   { id: 'teams',       label: 'Team Analytics',   icon: 'shield', to: '/team-analytics',            match: ['/team-analytics'] },
   { id: 'players',     label: 'Player Analytics', icon: 'user',   to: '/player-analytics',          match: ['/player-analytics', '/player/'] },
+  // Admins only (hidden from the rail and the palette for everyone else).
+  { id: 'marketwatch', label: 'Market Watch',     icon: 'pulse',  to: '/market-watch',              match: ['/market-watch'], admin: true },
   { id: 'settings',    label: 'Account Settings', icon: 'gear',   to: '/account/settings',          match: ['/account', '/upgrade'], bottom: true },
 ];
 
@@ -297,7 +300,7 @@ function Ticker({ games, winterGames }) {
 
 // ── Command palette ─────────────────────────────────────────────────────────
 const PALETTE_ITEMS = [
-  ...PAGES.map(p => ({ key: `page-${p.id}`, grp: 'Page', label: p.label, to: p.to })),
+  ...PAGES.map(p => ({ key: `page-${p.id}`, grp: 'Page', label: p.label, to: p.to, admin: !!p.admin })),
   ...MORE_PAGES.map(p => ({ key: `page-${p.id}`, grp: 'Page', label: p.label, to: p.to })),
   ...PANELS.map(p => ({ key: `panel-${p.id}`, grp: 'Panel', label: p.label, panel: p.id })),
 ];
@@ -312,6 +315,7 @@ function CommandPalette({ open, onClose, onChoose }) {
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const { results, searchingPlayers } = useSiteSearch(open ? query : '');
+  const { isAdmin } = useAuth();
 
   useEffect(() => {
     if (!open) return;
@@ -323,14 +327,14 @@ function CommandPalette({ open, onClose, onChoose }) {
 
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const jumps = PALETTE_ITEMS.filter(m => m.label.toLowerCase().includes(q));
+    const jumps = PALETTE_ITEMS.filter(m => (!m.admin || isAdmin) && m.label.toLowerCase().includes(q));
     if (!q) return jumps;
     const seen = new Set(results.map(r => r.to));
     return [
       ...results.map(r => ({ ...r, grp: r.type })),
       ...jumps.filter(m => !m.to || !seen.has(m.to)),
     ];
-  }, [query, results]);
+  }, [query, results, isAdmin]);
 
   // Async player results can shrink/grow the list under the cursor.
   useEffect(() => {
@@ -401,7 +405,7 @@ function CommandPalette({ open, onClose, onChoose }) {
 export default function TerminalShell({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isPremium } = useAuth();
+  const { user, isPremium, isAdmin } = useAuth();
   const slate = useSlate();
   const winterGames = useWinterTickerGames();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -498,9 +502,9 @@ export default function TerminalShell({ children }) {
 
         <div className="slt-shell">
           <nav className="slt-ui slt-rail" aria-label="Terminal">
-            {PAGES.filter(p => !p.bottom).map(railButton)}
+            {PAGES.filter(p => !p.bottom && (!p.admin || isAdmin)).map(railButton)}
             <span className="slt-rail-spacer" />
-            {PAGES.filter(p => p.bottom).map(railButton)}
+            {PAGES.filter(p => p.bottom && (!p.admin || isAdmin)).map(railButton)}
           </nav>
 
           <main className={`slt-main${onDashboard ? '' : ' slt-main--page'}`}>
