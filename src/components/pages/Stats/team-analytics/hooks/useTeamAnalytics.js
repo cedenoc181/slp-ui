@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../../../../context/AuthContext';
+import { useDefaultTeam, rememberTeamChoice, rememberedTeamChoice } from '../../../../../data/services/defaultTeam';
 
 // API Services
 import teamsService from '../../../../../data/services/teamsService';
@@ -53,18 +54,24 @@ export function useTeamAnalytics() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, isAuthenticated } = useAuth();
+  // Default team (defaultTeam.js, shared with Player Analytics): the team
+  // picked earlier this session → favorite → first watched MLB team → LAD.
+  const defaultTeam = useDefaultTeam('MLB');
+  const autoTeamRef = useRef(null); // team we opened on by default (not the user's pick)
+  const fallbackTeam = () => {
+    const chosen = rememberedTeamChoice('MLB');
+    if (chosen && getTeamByAbbr(chosen)) return { team: getTeamByAbbr(chosen), auto: false };
+    const def = defaultTeam.team && getTeamById(defaultTeam.team.id);
+    return { team: def || getTeamByAbbr('LAD'), auto: true };
+  };
 
-  // Initialize selectedTeam: URL param → user's favorite team → LAD
+  // Initialize selectedTeam: URL param → session pick → favorite / watchlist → LAD
   const getInitialTeam = () => {
     if (teamName) {
       const team = getTeamByUrlName(teamName);
       if (team) return team.id;
     }
-    if (user?.favoriteTeamId) {
-      const favTeam = getTeamById(user.favoriteTeamId);
-      if (favTeam) return favTeam.id;
-    }
-    return 'LAD';
+    return fallbackTeam().team.id;
   };
 
   // Initialize season from URL query param
@@ -299,16 +306,30 @@ export function useTeamAnalytics() {
           setSelectedTeam(team.id);
         }
       } else {
-        // Invalid URL team — fall back to favorite or LAD
-        const fallback = (user?.favoriteTeamId && getTeamById(user.favoriteTeamId)) || getTeamByAbbr('LAD');
+        // Invalid URL team — fall back to the default team
+        const { team: fallback, auto } = fallbackTeam();
+        autoTeamRef.current = auto ? fallback.id : null;
         navigate(`/team-analytics/${fallback.urlName}`, { replace: true });
       }
     } else {
-      // No team in URL — navigate to favorite team or LAD
-      const fallback = (user?.favoriteTeamId && getTeamById(user.favoriteTeamId)) || getTeamByAbbr('LAD');
+      // No team in URL — open on the default team
+      const { team: fallback, auto } = fallbackTeam();
+      autoTeamRef.current = auto ? fallback.id : null;
       navigate(`/team-analytics/${fallback.urlName}`, { replace: true });
     }
-  }, [teamName, navigate, selectedTeam, transitionLoading, user?.favoriteTeamId]);
+  }, [teamName, navigate, selectedTeam, transitionLoading, user?.favoriteTeamId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The watchlist can arrive after we've opened on the fallback: switch to it
+  // only while the page still shows that auto-picked team (never over a pick).
+  const defaultTeamKey = defaultTeam.team?.id ?? null;
+  useEffect(() => {
+    if (defaultTeamKey == null || !autoTeamRef.current || rememberedTeamChoice('MLB')) return;
+    const target = getTeamById(defaultTeamKey);
+    const showing = teamName ? getTeamByUrlName(teamName)?.id : null;
+    if (!target || showing !== autoTeamRef.current || target.id === autoTeamRef.current) return;
+    autoTeamRef.current = target.id;
+    navigate(`/team-analytics/${target.urlName}`, { replace: true });
+  }, [defaultTeamKey, teamName, navigate]);
 
   // Sync selectedSeason when URL query param changes (e.g., from browser back/forward)
   // Skip if we're in the middle of a transition (setSelectedSeason already handled it)
@@ -436,6 +457,9 @@ export function useTeamAnalytics() {
   const handleTeamChange = useCallback((teamId) => {
     const team = getTeamByAbbr(teamId);
     if (team) {
+      // The user's own pick: kept for the session, never replaced by a default.
+      rememberTeamChoice('MLB', team.id);
+      autoTeamRef.current = null;
       // Show transition loading overlay immediately
       setTransitionLoading(true);
       setTransitionMessage(`Loading ${team.name} analytics...`);

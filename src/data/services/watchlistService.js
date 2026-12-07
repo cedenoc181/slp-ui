@@ -133,30 +133,44 @@ function saveLocal(userId, { teamIds, players }) {
   try { localStorage.setItem(localKey(userId), JSON.stringify({ teamIds, players })); } catch {}
 }
 
+// Raw GET, shared and kept ~60s (the server caches as long). Used to pick a
+// default team on the analytics pages; any write below clears it.
+let rawCache = null; // { at, promise }
+function getRawCached() {
+  if (rawCache && Date.now() - rawCache.at < 60_000) return rawCache.promise;
+  const promise = watchlistFetch('GET').catch(err => { rawCache = null; throw err; });
+  rawCache = { at: Date.now(), promise };
+  return promise;
+}
+const invalidate = (result) => { rawCache = null; return result; };
+
 const watchlistService = {
   /** @returns {Promise<{ teamIds: number[], players: Array, playersSupported: boolean }>} */
   async get() {
     return parse(await watchlistFetch('GET'));
   },
 
+  /** The unparsed GET response (team_ids, cbpc_team_ids, items…), cached ~60s. */
+  getRaw: getRawCached,
+
   /** Replace the watched teams only (players untouched). */
   async setTeams(teamIds) {
-    return parse(await watchlistFetch('PUT', { team_ids: teamIds }));
+    return invalidate(parse(await watchlistFetch('PUT', { team_ids: teamIds })));
   },
 
   /** Replace the watched players only (teams untouched). */
   async setPlayers(playerIds) {
-    return parse(await watchlistFetch('PUT', { player_ids: playerIds }));
+    return invalidate(parse(await watchlistFetch('PUT', { player_ids: playerIds })));
   },
 
   /** Replace the watched winter-league teams only (CBPC ids). */
   async setCbpcTeams(teamIds) {
-    return parse(await watchlistFetch('PUT', { cbpc_team_ids: teamIds }));
+    return invalidate(parse(await watchlistFetch('PUT', { cbpc_team_ids: teamIds })));
   },
 
   /** Replace the watched winter-league players only (CBPC ids). */
   async setCbpcPlayers(playerIds) {
-    return parse(await watchlistFetch('PUT', { cbpc_player_ids: playerIds }));
+    return invalidate(parse(await watchlistFetch('PUT', { cbpc_player_ids: playerIds })));
   },
 
   loadLocal,

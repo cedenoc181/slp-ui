@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../../context/AuthContext';
 import BatterStats from './batterStats';
 import PitcherStats from './pitcherStats';
 import {
@@ -15,11 +14,11 @@ import { MLB_TEAM_GROUPS, WINTER_ENABLED } from '../../../../data/constants/leag
 import defaultLeague from '../../../../data/constants/defaultLeague';
 import LeagueTabs from '../../../LeagueTabs';
 import { WinterPlayersView } from '../../Winter/WinterStatsViews';
+import { useDefaultTeam, rememberTeamChoice, rememberedTeamChoice } from '../../../../data/services/defaultTeam';
 import '../../../../styles/stats-page-styling/player-analytics.css';
 
 function PlayerAnalytics() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user } = useAuth();
   const [metricType, setMetricType] = useState(() => {
     const tabParam = searchParams.get('tab');
     return tabParam === 'pitching' ? 'pitching' : 'batting';
@@ -55,29 +54,36 @@ function PlayerAnalytics() {
     return ACTIVE_SEASON;
   });
 
-  // Once user profile loads, apply favorite team if no team param in URL
-  const favApplied = useRef(false);
+  // Default team filter (defaultTeam.js, shared with Team Analytics): the team
+  // picked earlier this session → favorite → first watched MLB team → "ALL".
+  // A ?team= link wins. A default applied before the watchlist loaded is
+  // upgraded when it arrives, unless the user has picked a team since.
+  const defaultTeam = useDefaultTeam('MLB');
+  const defaultTeamKey = defaultTeam.team?.id ?? null;
+  const autoTeamRef = useRef(null); // the team we set by default (not the user's pick)
   useEffect(() => {
-    if (favApplied.current || searchParams.get('team')) return;
-    if (user?.favoriteTeamId) {
-      const favTeam = getTeamById(user.favoriteTeamId);
-      if (favTeam) {
-        favApplied.current = true;
-        setSelectedTeam(favTeam.id);
-        setSearchParams(prev => {
-          const next = new URLSearchParams(prev);
-          next.set('team', favTeam.id);
-          return next;
-        }, { replace: true });
-      }
-    }
-  }, [user?.favoriteTeamId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const urlTeam = searchParams.get('team');
+    if (urlTeam && urlTeam !== autoTeamRef.current) return; // a link or the user's pick
+    const chosen = rememberedTeamChoice('MLB');
+    const chosenOk = chosen === 'ALL' || TEAMS.some(t => t.id === chosen);
+    const target = chosenOk ? chosen : (defaultTeamKey != null ? getTeamById(defaultTeamKey)?.id : null);
+    if (!target || target === urlTeam) return;
+    autoTeamRef.current = chosenOk ? null : target;
+    setSelectedTeam(target);
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      next.set('team', target);
+      return next;
+    }, { replace: true });
+  }, [defaultTeamKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Opens on the league in season (defaultLeague.js), except a link to an MLB
   // team (?team=) stays on MLB.
   const [league, setLeague] = useState(() =>
     searchParams.get('team') ? 'mlb' : defaultLeague({ enabled: WINTER_ENABLED }));
   const isMlb = league === 'mlb';
+  // Winter leagues: the club picked in the winter view, for the header logo.
+  const [winterTeam, setWinterTeam] = useState(null);
 
   // Sync state FROM URL params when they change externally (e.g., navigation from Team Analytics)
   useEffect(() => {
@@ -119,6 +125,9 @@ function PlayerAnalytics() {
 
   // Update URL when dropdown selections change
   const handleTeamChange = (newTeam) => {
+    // The user's own pick: kept for the session, never replaced by a default.
+    rememberTeamChoice('MLB', newTeam);
+    autoTeamRef.current = null;
     // Get team name for message
     const team = newTeam === 'ALL' 
       ? { name: 'MLB Leaders' } 
@@ -219,6 +228,15 @@ function PlayerAnalytics() {
                     }}
                   />
                 )}
+                {!isMlb && winterTeam?.logoUrl && (
+                  <img
+                    key={winterTeam.id}
+                    src={winterTeam.logoUrl}
+                    alt={`${winterTeam.name} logo`}
+                    className="team-logo-image"
+                    onError={(e) => { e.target.style.display = 'none'; }}
+                  />
+                )}
                 <h1>Player Analytics</h1>
               </div>
               {/* Winter leagues pick league and season in the page body. */}
@@ -285,7 +303,7 @@ function PlayerAnalytics() {
       {/* Content */}
       <div className="analytics-content container">
         {!isMlb ? (
-          <WinterPlayersView group={metricType} />
+          <WinterPlayersView group={metricType} onTeam={setWinterTeam} />
         ) : metricType === 'batting' ? (
           <BatterStats 
             key={`batter-${selectedTeam}-${selectedSeason}`}
