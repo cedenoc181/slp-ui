@@ -211,8 +211,10 @@
   top: var(--slt-head-h, 96px);
   align-self: flex-start;
   height: calc(100vh - var(--slt-head-h, 96px));
-  overflow-y: auto;
-  scrollbar-width: none;
+  /* dvh = the visible viewport, so the rail's bottom isn't hidden behind a
+     mobile browser's address bar (100vh counts that space). */
+  height: calc(100dvh - var(--slt-head-h, 96px));
+  overflow: hidden;
   background: var(--slt-surface);
   border-right: 1px solid var(--slt-line);
   display: flex;
@@ -252,8 +254,30 @@
   border-radius: 2px;
 }
 
-/* Account sits at the bottom of the rail. */
-.slt-rail-spacer { flex: 1; min-height: 0.75rem; }
+/* Page buttons take the free height and scroll by themselves when it runs
+   out; Account Settings is pinned below them, always visible, with a gap. */
+.slt-rail-pages {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding-left: 10px;   /* room for the active marker (left: -10px) */
+  margin-left: -10px;
+  box-sizing: content-box;
+}
+.slt-rail-pages::-webkit-scrollbar { display: none; }
+.slt-rail-bottom {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 0.75rem;
+}
 
 /* Main area: the dashboard at /terminal, or the routed feature page. Feature
    pages bring their own layout; clip any 100vw-wide sections so they can't

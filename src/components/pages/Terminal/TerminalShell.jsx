@@ -502,9 +502,14 @@ export default function TerminalShell({ children }) {
 
         <div className="slt-shell">
           <nav className="slt-ui slt-rail" aria-label="Terminal">
-            {PAGES.filter(p => !p.bottom && (!p.admin || isAdmin)).map(railButton)}
-            <span className="slt-rail-spacer" />
-            {PAGES.filter(p => p.bottom && (!p.admin || isAdmin)).map(railButton)}
+            {/* Page buttons scroll on their own when the window is short, so
+                Settings stays pinned at the bottom and always in view. */}
+            <div className="slt-rail-pages">
+              {PAGES.filter(p => !p.bottom && (!p.admin || isAdmin)).map(railButton)}
+            </div>
+            <div className="slt-rail-bottom">
+              {PAGES.filter(p => p.bottom && (!p.admin || isAdmin)).map(railButton)}
+            </div>
           </nav>
 
           <main className={`slt-main${onDashboard ? '' : ' slt-main--page'}`}>
