@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import scheduleService from '../../../../data/services/scheduleService';
 import gamesService from '../../../../data/services/gamesService';
 import predictionsService from '../../../../data/services/predictionsService';
@@ -8,7 +8,7 @@ import { WINTER_ENABLED } from '../../../../data/constants/leagues';
 import defaultLeague from '../../../../data/constants/defaultLeague';
 import LeagueTabs from '../../../LeagueTabs';
 import cbpcService from '../../../../data/services/cbpcService';
-import { CBPC_LEAGUES, DEFAULT_LEAGUE } from '../../../../data/constants/cbpcConstants';
+import { CBPC_LEAGUES, CBPC_SLUGS, DEFAULT_LEAGUE } from '../../../../data/constants/cbpcConstants';
 import { WinterPicker } from '../../Winter/WinterEmbed';
 import { classifyStatus } from './scheduleStatus';
 import '../../../../styles/stats-page-styling/mlb-schedule.css';
@@ -500,9 +500,8 @@ async function loadWinterTab(league, tab, days, { fresh = false } = {}) {
     .sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || byStart(a, b));
 }
 
-function WinterSchedule({ tab, onTodayEmpty }) {
+function WinterSchedule({ tab, onTodayEmpty, league, setLeague }) {
   const navigate = useNavigate();
-  const [league, setLeague] = useState(DEFAULT_LEAGUE);
   const [days, setDays] = useState({ upcoming: WINTER_DAYS, prior: WINTER_DAYS });
   const [state, setState] = useState({ key: null, games: [], loading: true, error: null });
   const [nextDate, setNextDate] = useState(null);
@@ -551,7 +550,8 @@ function WinterSchedule({ tab, onTodayEmpty }) {
 
   const games = state.key === key ? state.games : [];
   const loading = state.loading || state.key !== key;
-  const openGame = (pk) => navigate(`/winter/${league}/games/${pk}`);
+  // The matchup page's Back returns here (this page, league and tab are in the URL).
+  const openGame = (pk) => navigate(`/winter/${league}/games/${pk}`, { state: { from: 'schedule' } });
   const canMore = tab !== 'today' && days[tab] < WINTER_MAX_DAYS;
   const loadMore = () => setDays(d => ({ ...d, [tab]: Math.min(WINTER_MAX_DAYS, d[tab] + WINTER_DAYS) }));
   const moreButton = canMore && (
@@ -669,14 +669,33 @@ function MLBSchedule() {
   // Non-MLB leagues have no data yet; they swap the page body for a preview.
   // Opens on the league in season (MLB → NCAA → NPB → KBO); in their offseason,
   // the Serie del Caribe.
-  const [leagueId, setLeagueId] = useState(() => defaultLeague({ enabled: WINTER_ENABLED }));
+  // League (?league=mlb|sdc), winter league (?winter=lidom…) and tab (?tab=)
+  // live in the URL, so Back from a matchup lands on the same view, and links
+  // like /schedule?winter=lvbp open a winter league directly.
+  const [params, setParams] = useSearchParams();
+  const winterParam = CBPC_SLUGS.includes(params.get('winter')) ? params.get('winter') : null;
+  const leagueParam = params.get('league');
+  const [leagueId, setLeagueIdState] = useState(() => (
+    leagueParam === 'mlb' ? 'mlb' : (leagueParam === 'sdc' || winterParam) ? 'sdc' : defaultLeague({ enabled: WINTER_ENABLED })));
+  const winterLeague = winterParam || DEFAULT_LEAGUE;
+  const setParam = useCallback((key, value) => {
+    setParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (value == null) next.delete(key); else next.set(key, value);
+      return next;
+    }, { replace: true });
+  }, [setParams]);
+  const setLeagueId = (id) => { setLeagueIdState(id); setParam('league', id); };
+  const setWinterLeague = (slug) => setParam('winter', slug);
   const isMlb = leagueId === 'mlb';
-  const [activeTab, setActiveTab] = useState('today');
+  const tabParam = ['today', 'upcoming', 'prior'].includes(params.get('tab')) ? params.get('tab') : null;
+  const [activeTab, setActiveTabState] = useState(tabParam || 'today');
+  const setActiveTab = useCallback((tab) => { setActiveTabState(tab); setParam('tab', tab === 'today' ? null : tab); }, [setParam]);
   // The user picked a tab: an empty Today then stays on Today.
-  const tabTouched = useRef(false);
+  const tabTouched = useRef(!!tabParam);
   const onWinterTodayEmpty = useCallback(() => {
     if (!tabTouched.current) { tabTouched.current = true; setActiveTab('upcoming'); }
-  }, []);
+  }, [setActiveTab]);
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -866,7 +885,7 @@ function MLBSchedule() {
         <div className="container">
           {!isMlb ? (
             <div className="wb-schedule">
-              <WinterSchedule tab={activeTab} onTodayEmpty={onWinterTodayEmpty} />
+              <WinterSchedule tab={activeTab} onTodayEmpty={onWinterTodayEmpty} league={winterLeague} setLeague={setWinterLeague} />
             </div>
           ) : (<>
           {loading && (

@@ -77,7 +77,8 @@ export const WINTER_ROOT = '/winter';
 const withSeason = (path, season) => (season ? `${path}?season=${season}` : path);
 
 export const winterPaths = {
-  league: (league, season) => withSeason(`${WINTER_ROOT}/${league}`, season),
+  // The league home page is retired: a league's "home" is its Schedule view.
+  league: (league) => `/schedule?league=sdc&winter=${league}`,
   game:   (league, gamePk, season) => withSeason(`${WINTER_ROOT}/${league}/games/${gamePk}`, season),
   team:   (league, teamId, season) => withSeason(`${WINTER_ROOT}/${league}/teams/${teamId}`, season),
   player: (league, playerId, season) => withSeason(`${WINTER_ROOT}/${league}/players/${playerId}`, season),

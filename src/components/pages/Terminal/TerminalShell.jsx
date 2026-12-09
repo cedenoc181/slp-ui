@@ -68,11 +68,11 @@ const MORE_PAGES = [
   { id: 'glossary',  label: 'Glossary',         to: '/glossary' },
   { id: 'faqs',      label: 'FAQs',             to: '/faqs' },
   { id: 'upgrade',   label: 'Pricing & Upgrade', to: '/upgrade' },
-  { id: 'w-lidom',   label: 'Winter Ball · LIDOM',            to: '/winter/lidom' },
-  { id: 'w-lvbp',    label: 'Winter Ball · LVBP',             to: '/winter/lvbp' },
-  { id: 'w-lmp',     label: 'Winter Ball · LMP',              to: '/winter/lmp' },
-  { id: 'w-lbprc',   label: 'Winter Ball · LBPRC',            to: '/winter/lbprc' },
-  { id: 'w-cs',      label: 'Winter Ball · Serie del Caribe', to: '/winter/cs' },
+  { id: 'w-lidom',   label: 'Schedule · LIDOM',            to: '/schedule?league=sdc&winter=lidom' },
+  { id: 'w-lvbp',    label: 'Schedule · LVBP',             to: '/schedule?league=sdc&winter=lvbp' },
+  { id: 'w-lmp',     label: 'Schedule · LMP',              to: '/schedule?league=sdc&winter=lmp' },
+  { id: 'w-lbprc',   label: 'Schedule · LBPRC',            to: '/schedule?league=sdc&winter=lbprc' },
+  { id: 'w-cs',      label: 'Schedule · Serie del Caribe', to: '/schedule?league=sdc&winter=cs' },
 ];
 
 // Dashboard panels — the palette jumps to them via /terminal + focus state.

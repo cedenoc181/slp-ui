@@ -98,7 +98,7 @@ export function TeamView({ league, teamId, season, isCurrentSeason, showBack = t
 
   return (
     <>
-      {showBack && <Link to={winterPaths.league(league, season)} className="wb-back">‹ Back to league</Link>}
+      {showBack && <Link to={winterPaths.league(league)} className="wb-back">‹ Back to schedule</Link>}
       <div className="wb-team-hero">
         <TeamLogo src={team.logo_url} abbr={team.team_abbreviation} name={seasonName} size={72} />
         <div>

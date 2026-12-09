@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, matchPath } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams, matchPath } from 'react-router-dom';
 import { trackPageview } from './data/services/analytics';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SHOW_ANALYTICS_LAB } from './data/constants/featureFlags';
@@ -74,7 +74,6 @@ import TeamAnalytics from './components/pages/Stats/team-analytics/teamAnalytics
 import PlayerAnalytics from './components/pages/Stats/player-analytics/playerAnalytics';
 import PlayerProfileStats from './components/pages/Stats/player-analytics/playerProfileStats';
 import WinterLayout from './components/pages/Winter/WinterLayout';
-import WinterLeagueHome from './components/pages/Winter/LeagueHome';
 import WinterGamePage from './components/pages/Winter/GamePage';
 import WinterTeamPage from './components/pages/Winter/TeamPage';
 import WinterPlayerPage from './components/pages/Winter/PlayerPage';
@@ -175,6 +174,12 @@ function AppFrame({ children }) {
   const { isAuthenticated, loading } = useAuth();
   if (loading) return null;
   return isAuthenticated ? <TerminalShell>{children}</TerminalShell> : children;
+}
+
+// /winter/:league (the retired league home) → that league on the Schedule.
+function WinterLeagueRedirect() {
+  const { league } = useParams();
+  return <Navigate to={`/schedule?league=sdc&winter=${encodeURIComponent(league)}`} replace />;
 }
 
 // Admin-only pages that should look like they don't exist to anyone else.
@@ -338,9 +343,11 @@ function App() {
           <Route path="/player/:nameSlug" element={<PlayerProfileStats />} />
 
           {/* Winter Ball: Caribbean winter leagues (CBPC), separate from MLB */}
-          <Route path="/winter" element={<Navigate to="/winter/lidom" replace />} />
+          {/* The league home is retired: the Schedule (and Standings, Team /
+              Player Analytics) show its data. Old links land on the Schedule. */}
+          <Route path="/winter" element={<Navigate to="/schedule?league=sdc" replace />} />
           <Route path="/winter/:league" element={<WinterLayout />}>
-            <Route index element={<WinterLeagueHome />} />
+            <Route index element={<WinterLeagueRedirect />} />
             <Route path="games/:gamePk" element={<WinterGamePage />} />
             <Route path="teams/:teamId" element={<WinterTeamPage />} />
             <Route path="players/:playerId" element={<WinterPlayerPage />} />

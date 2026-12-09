@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import cbpcService from '../../../data/services/cbpcService';
 import { GAME_TYPE_LABELS, isNationsLeague, winterPaths } from '../../../data/constants/cbpcConstants';
 import BoxScoreCard from '../Stats/mlb-schedule/components/BoxScoreCard';
@@ -62,6 +62,8 @@ function PlayByPlay({ league, gamePk, game }) {
 
 export default function GamePage() {
   const { league } = useOutletContext();
+  const navigate = useNavigate();
+  const fromSchedule = useLocation().state?.from === 'schedule';
   const { gamePk } = useParams();
   const { game, loading, error, derived } = useWinterMatchup(league, gamePk);
 
@@ -87,7 +89,13 @@ export default function GamePage() {
 
   return (
     <div className="matchup-detail-page wb-matchup">
-      <Link to={winterPaths.league(league, game.season)} className="wb-back">‹ Back to league</Link>
+      {/* Back to the Schedule: the same league and tab when opened from there
+          (history back), else that league's schedule. */}
+      {fromSchedule ? (
+        <button type="button" className="wb-back wb-back--btn" onClick={() => navigate(-1)}>‹ Back to schedule</button>
+      ) : (
+        <Link to={winterPaths.league(league)} className="wb-back">‹ Back to schedule</Link>
+      )}
       <WinterHero league={league} game={game} state={state} awayRecord={d.awayRecord} homeRecord={d.homeRecord} stage={stage} />
 
       {!final && (

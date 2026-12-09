@@ -686,8 +686,8 @@ function WinterWatchlist({ list, mode, loadError, saveError, setSaveError, savin
         onClose={onClose}
         title="Watchlist"
         sub="Follow winter-league teams and players: LIDOM, LVBP, LMP, LBPRC and the Serie del Caribe"
-        route="/winter"
-        routeLabel="Open Winter Ball"
+        route="/team-analytics"
+        routeLabel="Open Team Analytics"
       >
         {list === null && (loadError ? <Empty>{loadError}</Empty> : <Skeleton rows={4} />)}
         {saveError && <p className="slt-error slt-wl-error">{saveError}</p>}
@@ -2635,8 +2635,8 @@ function WinterLiveGamePanel({ watchlist, flash, expanded, onExpand, onClose }) 
         onClose={onClose}
         title={title}
         sub="Box score plus every winter game on today's slate"
-        route={featured ? `/winter/${featured.slug}/games/${featured.gamePk}` : '/winter'}
-        routeLabel={featured ? `Open ${featured.away} @ ${featured.home}` : 'Open Winter Ball'}
+        route={featured ? `/winter/${featured.slug}/games/${featured.gamePk}` : '/schedule?league=sdc'}
+        routeLabel={featured ? `Open ${featured.away} @ ${featured.home}` : 'Open the winter schedule'}
       >
         {featured && featured.state !== 'pre' && (
           <>

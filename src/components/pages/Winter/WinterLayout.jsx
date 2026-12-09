@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Outlet, useMatch, useParams, useSearchParams } from 'react-router-dom';
 import cbpcService from '../../../data/services/cbpcService';
 import {
   CBPC_LEAGUES, CBPC_SLUGS, leagueTip, seasonLabel, winterPaths,
@@ -12,7 +12,8 @@ import '../../../styles/winter-page-styling/winter.css';
   Frame for every /winter/:league page: section title, league switcher and
   season picker (both driven by /cbpc/leagues), and a player search across all
   five leagues. Child pages get { league, leagueInfo, season, isCurrentSeason }
-  through the outlet context.
+  through the outlet context. A game (matchup) page drops the league switcher,
+  season picker and search so it stays on the matchup.
 */
 
 export function WinterSearch() {
@@ -76,6 +77,7 @@ export function WinterSearch() {
 
 export default function WinterLayout() {
   const { league } = useParams();
+  const isMatchup = !!useMatch('/winter/:league/games/:gamePk');
   const [searchParams, setSearchParams] = useSearchParams();
   const leaguesState = useCbpc(() => cbpcService.getLeagues(), []);
 
@@ -100,14 +102,15 @@ export default function WinterLayout() {
               <h1 className="wb-title">{known ? CBPC_LEAGUES[league].name : 'Winter Ball'}</h1>
               {known && <p className="wb-sub">{CBPC_LEAGUES[league].country}{season ? ` · ${seasonLabel(season)}` : ''}</p>}
             </div>
-            <WinterSearch />
+            {!isMatchup && <WinterSearch />}
           </div>
-          <div className="wb-head-controls">
+          {!isMatchup && <div className="wb-head-controls">
             <nav className="league-tabs" aria-label="Winter league">
               {CBPC_SLUGS.map(slug => (
-                <NavLink key={slug} to={winterPaths.league(slug)} data-tip={leagueTip(slug)} aria-label={`${CBPC_LEAGUES[slug].short}: ${leagueTip(slug)}`} className={({ isActive }) => `league-tab${isActive ? ' active' : ''}`}>
+                <Link key={slug} to={winterPaths.league(slug)} data-tip={leagueTip(slug)} aria-label={`${CBPC_LEAGUES[slug].short}: ${leagueTip(slug)}`}
+                  aria-current={slug === league ? 'page' : undefined} className={`league-tab${slug === league ? ' active' : ''}`}>
                   {CBPC_LEAGUES[slug].short}
-                </NavLink>
+                </Link>
               ))}
             </nav>
             {leagueInfo && (
@@ -122,7 +125,7 @@ export default function WinterLayout() {
                 ))}
               </select>
             )}
-          </div>
+          </div>}
         </div>
       </header>
 
