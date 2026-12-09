@@ -480,7 +480,8 @@
 /* ── Compact Card Grid ──────────────────────────────────────────────────── */
 .schedule-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  /* min(): a column never asks for more than the container is wide. */
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 0.75rem;
 }
 
@@ -729,13 +730,28 @@
 }
 
 @media (max-width: 600px) {
+  /* minmax(0, …): a long team name can't stretch the card past the screen. */
   .schedule-card-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
-  
+
   .game-card-compact {
     padding: 0.75rem;
+    min-width: 0;
   }
+
+  /* Names wrap to two lines instead of being cut off. */
+  .compact-team-name {
+    white-space: normal;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: normal;
+  }
+  .compact-time { white-space: nowrap; }
+  .compact-pitchers { flex-wrap: wrap; row-gap: 0.1rem; }
 }
 
 @media (max-width: 380px) {
@@ -743,13 +759,17 @@
     width: 24px;
     height: 24px;
   }
-  
+
+  .compact-team { gap: 0.35rem; }
+
   .compact-team-name {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
-  
+
+  .compact-center { min-width: 38px; }
+
   .compact-pitchers {
-    display: none;
+    font-size: 0.65rem;
   }
 }
 
@@ -902,3 +922,14 @@
   background-size: 200% 100%;
   animation: shimmer 1.4s infinite;
 }
+
+/* Winter leagues on the shared schedule tabs */
+.game-card-compact.is-off { opacity: 0.55; }
+.compact-time.off { color: rgba(255, 255, 255, 0.6); background: rgba(255, 255, 255, 0.08); }
+.compact-probable {
+  margin-left: 0.35rem; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+.wb-schedule .wb-embed-bar { margin-bottom: 1rem; }
+.schedule-load-more-row { display: flex; justify-content: center; margin-top: 1rem; }
+.schedule-empty .schedule-load-more { margin-top: 0.75rem; }

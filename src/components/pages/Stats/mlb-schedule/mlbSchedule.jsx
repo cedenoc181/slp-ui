@@ -7,7 +7,10 @@ import { getTeamById } from '../../../../data/constants/apiConstants';
 import { WINTER_ENABLED } from '../../../../data/constants/leagues';
 import defaultLeague from '../../../../data/constants/defaultLeague';
 import LeagueTabs from '../../../LeagueTabs';
-import { WinterScheduleView } from '../../Winter/WinterStatsViews';
+import cbpcService from '../../../../data/services/cbpcService';
+import { CBPC_LEAGUES, DEFAULT_LEAGUE } from '../../../../data/constants/cbpcConstants';
+import { WinterPicker } from '../../Winter/WinterEmbed';
+import { classifyStatus } from './scheduleStatus';
 import '../../../../styles/stats-page-styling/mlb-schedule.css';
 
 /*
@@ -184,23 +187,69 @@ function MatchupRow({ game, onClick, showDate, boxscore }) {
   );
 }
 
+// ─── Winter-league card helpers ───────────────────────────────────────────────
+// Winter games carry their own logos/abbreviations and a UTC start time
+// (game_datetime_utc), shown in the viewer's local time; "TBD" when
+// start_time_tbd (Game 2 of a doubleheader: "Game 2 · follows Game 1").
+function winterStartLabel(game) {
+  if (game.start_time_tbd || !game.game_datetime_utc) {
+    return game.game_number === 2 && game.double_header && game.double_header !== 'N' ? 'Game 2 · follows Game 1' : 'TBD';
+  }
+  const d = new Date(game.game_datetime_utc);
+  return Number.isNaN(d.getTime()) ? 'TBD' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+const INNING_SHORT = { Top: 'T', Bottom: 'B', Middle: 'Mid ', End: 'End ' };
+function winterInning(game) {
+  if (!game.current_inning) return null;
+  const half = INNING_SHORT[game.inning_state] ?? (game.inning_state ? `${game.inning_state} ` : '');
+  return `${half}${game.current_inning}`;
+}
+
 // ─── Compact Card (Alternative Layout) ────────────────────────────────────────
-function GameCardCompact({ game, onClick, boxscore, prediction }) {
-  const awayMlbId = getTeamMlbId(game.away_team_id);
-  const homeMlbId = getTeamMlbId(game.home_team_id);
+// `winter` renders a /cbpc game (same game-log keys plus logos, abbreviations,
+// the live inning and outs); the status comes from classifyStatus either way.
+function GameCardCompact({ game, onClick, boxscore, prediction, winter = false }) {
+  const awayMlbId = winter ? null : getTeamMlbId(game.away_team_id);
+  const homeMlbId = winter ? null : getTeamMlbId(game.home_team_id);
+  const awayLogo = winter ? game.away_team_logo_url : awayMlbId && logoUrl(awayMlbId);
+  const homeLogo = winter ? game.home_team_logo_url : homeMlbId && logoUrl(homeMlbId);
+  const awayAbbr = winter ? game.away_team_abbr : getTeamById(game.away_team_id)?.id;
+  const homeAbbr = winter ? game.home_team_abbr : getTeamById(game.home_team_id)?.id;
 
-  const statusLower = game.status?.toLowerCase() || '';
-  const isFinal = statusLower === 'final' || statusLower === 'game over' || statusLower === 'completed' || statusLower === 'completed early';
-  const isLive = statusLower.includes('progress') || statusLower === 'live' || statusLower.includes('inning');
+  const kind = classifyStatus(game.status);
+  const isFinal = kind === 'final';
+  const isLive = kind === 'live';
+  const isOff = kind === 'postponed' || kind === 'cancelled';
 
-  const inning = isLive ? getCurrentInning(boxscore) : null;
+  const inning = isLive && !winter ? getCurrentInning(boxscore) : null;
+  const winterInn = isLive && winter ? winterInning(game) : null;
+  // Winter finals: "F", or "F/7" when the game ended before its scheduled innings.
+  const short = winter && game.innings_played && game.scheduled_innings && game.innings_played < game.scheduled_innings;
+  // Winner: winning_team_id when sent, else the higher score.
+  const awayWon = isFinal && (game.winning_team_id != null
+    ? game.winning_team_id === game.away_team_id
+    : (game.away_runs_score ?? 0) > (game.home_runs_score ?? 0));
+  const homeWon = isFinal && (game.winning_team_id != null
+    ? game.winning_team_id === game.home_team_id
+    : (game.home_runs_score ?? 0) > (game.away_runs_score ?? 0));
 
-  const timeClass = isFinal ? 'final' : isLive ? 'live' : '';
+  // Outs only mid-half-inning (between halves "3 out" says nothing).
+  const showOuts = winter && winterInn && game.outs != null && (game.inning_state === 'Top' || game.inning_state === 'Bottom');
+  // A playoff round or series name; "Regular Season" on every card is noise.
+  const winterTag = winter
+    ? (game.postseason_round || (game.series_description && !/regular season/i.test(game.series_description) ? game.series_description : null))
+    : null;
+  const timeClass = isFinal ? 'final' : isLive ? 'live' : isOff ? 'off' : '';
   const timeLabel = isFinal
-    ? 'FINAL'
+    ? (winter ? (short ? `F/${game.innings_played}` : 'F') : 'FINAL')
     : isLive
-      ? inning ? `LIVE · ${inning.half} ${inning.num}` : 'LIVE'
-      : game.game_time || 'TBD';
+      ? (winter
+        ? `LIVE${winterInn ? ` · ${winterInn}` : ''}${showOuts ? ` · ${game.outs} out` : ''}`
+        : inning ? `LIVE · ${inning.half} ${inning.num}` : 'LIVE')
+      : isOff
+        ? kind.toUpperCase()
+        : winter ? winterStartLabel(game) : game.game_time || 'TBD';
+  const probable = winter && (game.away_sp_probable || game.home_sp_probable);
 
   // Extract odds from prediction data
   const odds = prediction?.odds;
@@ -211,26 +260,27 @@ function GameCardCompact({ game, onClick, boxscore, prediction }) {
 
   return (
     <div
-      className="game-card-compact"
-      onClick={() => onClick(game.id ?? game.game_pk)}
+      className={`game-card-compact${isOff ? ' is-off' : ''}`}
+      onClick={() => onClick(winter ? game.game_pk : (game.id ?? game.game_pk))}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => e.key === 'Enter' && onClick(game.id ?? game.game_pk)}
+      onKeyDown={(e) => e.key === 'Enter' && onClick(winter ? game.game_pk : (game.id ?? game.game_pk))}
     >
       {/* Header: Time + Venue */}
       <div className="compact-header">
         <span className={`compact-time ${timeClass}`}>{timeLabel}</span>
         {game.season_type === 'spring' && <span className="compact-venue">Spring Training</span>}
         {game.season_type === 'postseason' && <span className="compact-venue">Postseason</span>}
+        {winterTag && <span className="compact-venue">{winterTag}</span>}
       </div>
 
       {/* Teams Matchup */}
       <div className="compact-matchup">
         <div className="compact-team away">
-          {awayMlbId && <img src={logoUrl(awayMlbId)} alt={game.away_team_name} />}
+          {awayLogo && <img src={awayLogo} alt={game.away_team_name} onError={(e) => { e.target.style.visibility = 'hidden'; }} />}
           <div className="compact-team-info">
             <span className="compact-team-name">{game.away_team_name || 'Away'}</span>
-            <span className="compact-team-record">{getTeamById(game.away_team_id)?.id || ''}</span>
+            <span className="compact-team-record">{awayAbbr || ''}</span>
           </div>
         </div>
 
@@ -238,15 +288,16 @@ function GameCardCompact({ game, onClick, boxscore, prediction }) {
           {(isFinal || isLive) ? (
             <>
               <div className="compact-score">
-                <span className={`compact-score-num ${game.winning_team_id === game.away_team_id ? 'winner' : ''}`}>
+                <span className={`compact-score-num ${awayWon ? 'winner' : ''}`}>
                   {game.away_runs_score ?? 0}
                 </span>
                 <span className="compact-score-divider">-</span>
-                <span className={`compact-score-num ${game.winning_team_id === game.home_team_id ? 'winner' : ''}`}>
+                <span className={`compact-score-num ${homeWon ? 'winner' : ''}`}>
                   {game.home_runs_score ?? 0}
                 </span>
               </div>
               {isLive && inning && <span className="compact-inning">{inning.half} {inning.num}</span>}
+              {isLive && winterInn && <span className="compact-inning">{winterInn}</span>}
             </>
           ) : (
             <span className="compact-vs">@</span>
@@ -254,10 +305,10 @@ function GameCardCompact({ game, onClick, boxscore, prediction }) {
         </div>
 
         <div className="compact-team home">
-          {homeMlbId && <img src={logoUrl(homeMlbId)} alt={game.home_team_name} />}
+          {homeLogo && <img src={homeLogo} alt={game.home_team_name} onError={(e) => { e.target.style.visibility = 'hidden'; }} />}
           <div className="compact-team-info">
             <span className="compact-team-name">{game.home_team_name || 'Home'}</span>
-            <span className="compact-team-record">{getTeamById(game.home_team_id)?.id || ''}</span>
+            <span className="compact-team-record">{homeAbbr || ''}</span>
           </div>
         </div>
       </div>
@@ -269,6 +320,7 @@ function GameCardCompact({ game, onClick, boxscore, prediction }) {
             <span>{formatPitcherName(game.away_sp_name)}</span>
             <span style={{ color: '#555' }}>vs</span>
             <span>{formatPitcherName(game.home_sp_name)}</span>
+            {probable && <span className="compact-probable">probable</span>}
           </div>
         )}
         {hasOdds && (
@@ -339,7 +391,7 @@ function groupGamesByDate(games, showOpeningDay = true) {
   return groups;
 }
 
-function GroupedGamesList({ games, onClick, prevLabel = '← Prev', nextLabel = 'Next →', showOpeningDay = true }) {
+function GroupedGamesList({ games, onClick, prevLabel = '← Prev', nextLabel = 'Next →', showOpeningDay = true, winter = false }) {
   const [page, setPage] = useState(0);
 
   const allGroups = groupGamesByDate(games, showOpeningDay);
@@ -363,6 +415,7 @@ function GroupedGamesList({ games, onClick, prevLabel = '← Prev', nextLabel = 
                 game={game}
                 onClick={onClick}
                 boxscore={null}
+                winter={winter}
               />
             ))}
           </div>
@@ -401,6 +454,160 @@ function PriorResults({ games, onClick }) {
       prevLabel="← Newer"
       nextLabel="Older →"
     />
+  );
+}
+
+// ─── Winter leagues (CBPC): same tabs, /cbpc routes ──────────────────────────
+/*
+  LIDOM, LVBP, LMP, LBPRC and the Caribbean Series (cs) on the same three tabs
+  and cards as MLB; only the data source changes. All /cbpc routes are public.
+    Today    : /cbpc/{league}/scheduled-games/today (server order); re-polled
+               every 60 s while a game is live.
+    Upcoming : /upcoming?days=N — starts tomorrow; pregame / postponed only.
+    Final    : /prior?days=N plus today's finished games; final only.
+  N starts at 7; "Load more" adds 7 days, up to 60. Tabs classify by status
+  (scheduleStatus.js), never by scores.
+*/
+const WINTER_DAYS = 7;
+const WINTER_MAX_DAYS = 60;
+const WINTER_POLL_MS = 60_000;
+
+const etDayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const startMs = (g) => { const t = Date.parse(g.game_datetime_utc); return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t; };
+const byStart = (a, b) => (startMs(a) - startMs(b)) || ((a.game_number ?? 1) - (b.game_number ?? 1));
+const dayOf = (g) => String(g.date || '').slice(0, 10);
+
+async function loadWinterTab(league, tab, days, { fresh = false } = {}) {
+  const today = etDayStr();
+  if (tab === 'today') {
+    const list = await cbpcService.getTodayGames(league, { fresh });
+    return Array.isArray(list) ? list : [];
+  }
+  if (tab === 'upcoming') {
+    const list = await cbpcService.getUpcomingGames(league, days);
+    return (Array.isArray(list) ? list : [])
+      .filter(g => dayOf(g) > today && ['pregame', 'postponed'].includes(classifyStatus(g.status)))
+      .sort((a, b) => dayOf(a).localeCompare(dayOf(b)) || byStart(a, b));
+  }
+  // Final: /prior stops at yesterday, so today's finished games are added.
+  const [prior, todays] = await Promise.all([
+    cbpcService.getPriorGames(league, days),
+    cbpcService.getTodayGames(league, { fresh }).catch(() => []),
+  ]);
+  const seen = new Set();
+  return [...(Array.isArray(todays) ? todays : []), ...(Array.isArray(prior) ? prior : [])]
+    .filter(g => classifyStatus(g.status) === 'final' && !seen.has(g.game_pk) && seen.add(g.game_pk))
+    .sort((a, b) => dayOf(b).localeCompare(dayOf(a)) || byStart(a, b));
+}
+
+function WinterSchedule({ tab, onTodayEmpty }) {
+  const navigate = useNavigate();
+  const [league, setLeague] = useState(DEFAULT_LEAGUE);
+  const [days, setDays] = useState({ upcoming: WINTER_DAYS, prior: WINTER_DAYS });
+  const [state, setState] = useState({ key: null, games: [], loading: true, error: null });
+  const [nextDate, setNextDate] = useState(null);
+  const cacheRef = useRef({}); // key → games
+  const leagueName = league === 'cs' ? 'Serie del Caribe' : CBPC_LEAGUES[league].code;
+  const tabDays = tab === 'today' ? 0 : days[tab];
+  const key = `${league}|${tab}|${tabDays}`;
+
+  const load = useCallback(async ({ silent = false, fresh = false } = {}) => {
+    if (!silent) setState(st => ({ ...st, key, loading: true, error: null }));
+    try {
+      const games = await loadWinterTab(league, tab, tabDays, { fresh });
+      cacheRef.current[key] = games;
+      setState({ key, games, loading: false, error: null });
+      if (tab === 'today') {
+        if (games.length) setNextDate(null);
+        else {
+          onTodayEmpty?.();
+          // "No games today" says when the next game is, if one is scheduled.
+          loadWinterTab(league, 'upcoming', WINTER_DAYS)
+            .then(up => setNextDate(up[0] ? dayOf(up[0]) : null)).catch(() => setNextDate(null));
+        }
+      }
+    } catch (err) {
+      if (!silent) setState({ key, games: [], loading: false, error: err?.message || 'Failed to load the schedule.' });
+    }
+  }, [league, tab, tabDays, key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const cached = cacheRef.current[key];
+    if (cached) {
+      setState({ key, games: cached, loading: false, error: null });
+      load({ silent: true });
+    } else {
+      load();
+    }
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live games refresh every 60 s (no page reload); polling stops when none are live.
+  const anyLive = tab === 'today' && state.key === key && state.games.some(g => classifyStatus(g.status) === 'live');
+  useEffect(() => {
+    if (!anyLive) return undefined;
+    const id = setInterval(() => load({ silent: true, fresh: true }), WINTER_POLL_MS);
+    return () => clearInterval(id);
+  }, [anyLive, load]);
+
+  const games = state.key === key ? state.games : [];
+  const loading = state.loading || state.key !== key;
+  const openGame = (pk) => navigate(`/winter/${league}/games/${pk}`);
+  const canMore = tab !== 'today' && days[tab] < WINTER_MAX_DAYS;
+  const loadMore = () => setDays(d => ({ ...d, [tab]: Math.min(WINTER_MAX_DAYS, d[tab] + WINTER_DAYS) }));
+  const moreButton = canMore && (
+    <button type="button" className="pagination-btn schedule-load-more" onClick={loadMore}>
+      Load more ({Math.min(WINTER_MAX_DAYS, days[tab] + WINTER_DAYS)} days)
+    </button>
+  );
+
+  const emptyText = tab === 'today'
+    ? `No ${leagueName} games today.${nextDate ? ` Next game: ${formatGameDate(nextDate)}.` : ''}`
+    : tab === 'upcoming'
+      ? `No ${leagueName} games scheduled in the next ${days.upcoming} days.`
+      : `No ${leagueName} results in the last ${days.prior} days.`;
+
+  return (
+    <>
+      <WinterPicker sel={{ league, setLeague, leagueInfo: null }} />
+      {loading ? (
+        <div className="schedule-card-grid">{[...Array(4)].map((_, i) => <SkeletonCard key={i} />)}</div>
+      ) : state.error ? (
+        <div className="schedule-empty">
+          <div className="empty-icon">⚾</div>
+          <p className="empty-title">Schedule unavailable</p>
+          <p className="empty-subtitle">Unable to load the {leagueName} schedule right now.</p>
+        </div>
+      ) : games.length === 0 ? (
+        <div className="schedule-empty">
+          <div className="empty-icon">⚾</div>
+          <p className="empty-title">No games found</p>
+          <p className="empty-subtitle">{emptyText}</p>
+          {league === 'cs' && <p className="empty-subtitle">The Serie del Caribe is played in early February.</p>}
+          {moreButton}
+        </div>
+      ) : (
+        <>
+          <p className="game-count">{games.length} game{games.length !== 1 ? 's' : ''}</p>
+          {tab === 'today' ? (
+            <>
+              <div className="date-group-header" style={{ marginBottom: '0.75rem' }}>{formatGameDate(etDayStr())}</div>
+              <div className="schedule-card-grid">
+                {games.map(g => <GameCardCompact key={g.game_pk} game={g} onClick={openGame} boxscore={null} winter />)}
+              </div>
+            </>
+          ) : (
+            <GroupedGamesList
+              games={games}
+              onClick={openGame}
+              showOpeningDay={false}
+              winter
+              {...(tab === 'prior' ? { prevLabel: '← Newer', nextLabel: 'Older →' } : {})}
+            />
+          )}
+          {moreButton && <div className="schedule-load-more-row">{moreButton}</div>}
+        </>
+      )}
+    </>
   );
 }
 
@@ -465,6 +672,11 @@ function MLBSchedule() {
   const [leagueId, setLeagueId] = useState(() => defaultLeague({ enabled: WINTER_ENABLED }));
   const isMlb = leagueId === 'mlb';
   const [activeTab, setActiveTab] = useState('today');
+  // The user picked a tab: an empty Today then stays on Today.
+  const tabTouched = useRef(false);
+  const onWinterTodayEmpty = useCallback(() => {
+    if (!tabTouched.current) { tabTouched.current = true; setActiveTab('upcoming'); }
+  }, []);
   const [games, setGames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -533,6 +745,7 @@ function MLBSchedule() {
   }, []);
 
   useEffect(() => {
+    if (!isMlb) return; // the winter leagues load their own data
     const cached = tabCacheRef.current[activeTab];
     if (cached) {
       setGames(cached);
@@ -541,14 +754,14 @@ function MLBSchedule() {
     } else {
       fetchGames(activeTab);
     }
-  }, [activeTab, fetchGames]);
+  }, [activeTab, fetchGames, isMlb]);
 
   // Poll today's games every 60 s so in-progress statuses stay current
   useEffect(() => {
-    if (activeTab !== 'today') return;
+    if (activeTab !== 'today' || !isMlb) return;
     const id = setInterval(() => fetchGames('today', { silent: true }), 60_000);
     return () => clearInterval(id);
-  }, [activeTab, fetchGames]);
+  }, [activeTab, fetchGames, isMlb]);
 
   // Fetch boxscores for live games whenever today's game list updates
   useEffect(() => {
@@ -604,13 +817,14 @@ function MLBSchedule() {
   };
 
   const handleTabChange = (tab) => {
+    tabTouched.current = true;
     if (tab === activeTab) return;
     setActiveTab(tab);
   };
 
   // Use ET timezone so rollover detection is accurate regardless of UTC offset
   const etTodayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
-  const isTomorrow = activeTab === 'today' && games.length > 0 && (games[0]?.date ?? '').slice(0, 10) > etTodayStr;
+  const isTomorrow = isMlb && activeTab === 'today' && games.length > 0 && (games[0]?.date ?? '').slice(0, 10) > etTodayStr;
 
   const emptyMessage = {
     today:    'No games scheduled for today.',
@@ -632,7 +846,8 @@ function MLBSchedule() {
           </p>
 
           {/* Tab Navigation */}
-          {isMlb && <div className="schedule-tabs">
+          {/* Same tabs for MLB and the winter leagues; the tab stays when the league changes. */}
+          <div className="schedule-tabs">
             {TABS.map(tab => (
               <button
                 key={tab.key}
@@ -642,7 +857,7 @@ function MLBSchedule() {
                 {tab.key === 'today' ? (isTomorrow ? 'Tomorrow' : 'Today') : tab.label}
               </button>
             ))}
-          </div>}
+          </div>
         </div>
       </div>
 
@@ -650,7 +865,9 @@ function MLBSchedule() {
       <div className="schedule-content">
         <div className="container">
           {!isMlb ? (
-            <WinterScheduleView />
+            <div className="wb-schedule">
+              <WinterSchedule tab={activeTab} onTodayEmpty={onWinterTodayEmpty} />
+            </div>
           ) : (<>
           {loading && (
             <div className="schedule-card-grid">
