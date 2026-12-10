@@ -14,6 +14,7 @@ import pitcherPropIcon from '../../../assets/icons/pitcher-prop.png';
 import batterPropIcon from '../../../assets/icons/batter-prop.png';
 import { WinterGameBoard } from './GameProps';
 import '../../../styles/predictions-page-styling/game-props.css';
+import { MLB_ONLY_PATHS, mlbPropsClosed } from './PredictionsNav';
 import '../../../styles/predictions-page-styling/predictions.css';
 import '../../../styles/predictions-page-styling/predictions-overview.css';
 
@@ -353,13 +354,19 @@ export default function PredictionsOverview() {
                 { accent: 'blue',   icon: '⚾', label: 'Game Predictions', path: '/predictions/games' },
                 { accent: 'green',  icon: '🔥', label: 'Pitcher Props',    path: '/predictions/pitchers' },
                 { accent: 'yellow', icon: '🏏', label: 'Batter Props',     path: '/predictions/batters' },
-              ].map(c => (
-                <button key={c.path} className={`pov-nav-card accent-${c.accent}`} onClick={() => handleExplore(c.path)}>
-                  <span className="pov-nav-card__icon">{c.icon}</span>
-                  <span className="pov-nav-card__label">{c.label}</span>
-                  <span className="pov-nav-card__arrow">→</span>
-                </button>
-              ))}
+              ].map(c => {
+                // Pitcher / Batter props are MLB only: disabled in the offseason.
+                const off = mlbPropsClosed() && MLB_ONLY_PATHS.includes(c.path);
+                return (
+                  <button key={c.path} className={`pov-nav-card accent-${c.accent}${off ? ' is-disabled' : ''}`}
+                    onClick={() => !off && handleExplore(c.path)} disabled={off}
+                    title={off ? 'MLB only: back on Opening Day' : undefined}>
+                    <span className="pov-nav-card__icon">{c.icon}</span>
+                    <span className="pov-nav-card__label">{c.label}</span>
+                    <span className="pov-nav-card__arrow">{off ? 'Opening Day' : '→'}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

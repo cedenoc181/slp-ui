@@ -486,3 +486,9 @@
   letter-spacing: 0.04em;
   color: var(--slt-cyan, #67e8f9);
 }
+
+/* MLB-only tabs (Pitcher / Batter Props) during the MLB offseason */
+.predictions-nav-link--disabled { opacity: 0.45; cursor: not-allowed; display: inline-flex; align-items: center; gap: 0.35rem; }
+.predictions-nav-link--disabled:hover { color: inherit; background: none; }
+.pov-nav-card.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.pov-nav-card.is-disabled:hover { transform: none; }

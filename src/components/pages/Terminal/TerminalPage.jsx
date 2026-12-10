@@ -1573,9 +1573,10 @@ function WinterTrustLedgerPanel({ flash, expanded, onExpand, onClose }) {
         {status === 'error' && <Empty>{short} Trust Ledger unavailable right now.</Empty>}
         {status === 'ok' && rows.length === 0 && <Empty>No standings yet for {short} {board?.seasonLabel}.</Empty>}
         {status === 'ok' && rows.length > 0 && (
+          <div className="slt-sheet-scroll">
           <table className="slt-table slt-table--sheet">
             <thead>
-              <tr><th>#</th><th>Team</th><th>Trust</th><th>{board.postseason ? 'Playoff' : 'Season'}</th><th>L10</th><th>OPS / ERA rank</th><th>Today</th></tr>
+              <tr><th>#</th><th className="slt-col-team">Team</th><th>Trust</th><th>{board.postseason ? 'Playoff' : 'Season'}</th><th className="slt-col-l10">L10</th><th className="slt-col-rank">OPS / ERA rank</th><th>Today</th></tr>
             </thead>
             <tbody>
               {rows.map((t, i) => (
@@ -1589,8 +1590,8 @@ function WinterTrustLedgerPanel({ flash, expanded, onExpand, onClose }) {
                     </span>
                   </td>
                   <td className="slt-mono">{fmtWinPct(t.winPct)}</td>
-                  <td className="slt-mono">{t.lastTen || '—'}</td>
-                  <td className="slt-mono" title={`Within ${short}, out of ${board.leagueSize}`}>
+                  <td className="slt-mono slt-col-l10">{t.lastTen || '—'}</td>
+                  <td className="slt-mono slt-col-rank" title={`Within ${short}, out of ${board.leagueSize}`}>
                     {t.leagueHittingRank != null ? `#${t.leagueHittingRank}` : '—'} / {t.leaguePitchingRank != null ? `#${t.leaguePitchingRank}` : '—'}
                   </td>
                   <td className="slt-sp">{today(t.todayGame)}</td>
@@ -1598,6 +1599,7 @@ function WinterTrustLedgerPanel({ flash, expanded, onExpand, onClose }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Sheet>
     </>
@@ -1695,7 +1697,7 @@ function TrustLedgerPanel({ league = 'mlb', flash, expanded, onExpand, onClose }
         {status === 'ok' && teams.length > 0 && (
           <table className="slt-table slt-table--sheet">
             <thead>
-              <tr><th>#</th><th>Team</th><th>Trust</th><th>{postseason ? 'Playoff' : 'Season'}</th><th>L10</th><th>Today's SP</th></tr>
+              <tr><th>#</th><th>Team</th><th>Trust</th><th>{postseason ? 'Playoff' : 'Season'}</th><th className="slt-col-l10">L10</th><th>Today's SP</th></tr>
             </thead>
             <tbody>
               {teams.map((t, i) => {
@@ -1711,7 +1713,7 @@ function TrustLedgerPanel({ league = 'mlb', flash, expanded, onExpand, onClose }
                       </span>
                     </td>
                     <td className="slt-mono">{fmtWinPct(t.winPct)}</td>
-                    <td className="slt-mono">{t.lastTen || '—'}</td>
+                    <td className="slt-mono slt-col-l10">{t.lastTen || '—'}</td>
                     <td className="slt-sp">{t.spName || <span className="slt-faint">{postseason && eliminated.has(meta?.mlbId) ? 'eliminated' : 'no game'}</span>}</td>
                   </tr>
                 );
@@ -1845,6 +1847,24 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
 
   // MLB games still inside the release gate (winter picks don't count here).
   const pending = Math.max(0, (rows || []).length - picks.filter(p => !p.league).length);
+
+  // Sheet: picks grouped by league in a fixed order (picks are already most
+  // confident first, so each group keeps that order).
+  const SHEET_LEAGUES = ['MLB', 'LIDOM', 'LMP', 'LVBP', 'LBPRC'];
+  const sheetGroups = useMemo(() => {
+    const by = new Map();
+    picks.forEach(p => {
+      const key = p.league || 'MLB';
+      if (!by.has(key)) by.set(key, []);
+      by.get(key).push(p);
+    });
+    const rank = (k) => (SHEET_LEAGUES.includes(k) ? SHEET_LEAGUES.indexOf(k) : SHEET_LEAGUES.length);
+    return [...by.entries()]
+      .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+      .map(([key, list]) => ({ key, label: key, rows: list }));
+  }, [picks]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Proj. total / Line are MLB-only; winter-only boards drop the two columns.
+  const sheetHasMlb = picks.some(p => !p.league);
   const emptyText = error ? 'Predictions unavailable right now.'
     : pending > 0 ? 'Predictions unlock about 2 hours before first pitch.'
     : 'No games with predictions today.';
@@ -1886,20 +1906,38 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
         {picks.length > 0 && (
           <table className="slt-table slt-table--sheet slt-table--board">
             <thead>
-              <tr><th>Matchup</th><th className="pick">Pick</th><th>Odds</th><th>Win prob</th><th>Proj. total</th><th>Line</th></tr>
+              <tr>
+                <th>Matchup</th><th className="pick">Pick</th><th>Odds</th><th>Win prob</th>
+                {sheetHasMlb && <><th>Proj. total</th><th>Line</th></>}
+              </tr>
             </thead>
-            <tbody>
-              {picks.map(p => (
-                <tr key={p.id}>
-                  <td className="team slt-faint">{p.matchup}</td>
-                  <td className="pick"><span className="slt-team-cell">{p.league ? <WinterLogo src={p.logo} code={p.pick} size="sm" /> : <TeamLogo teamId={p.pickTeamId} size="sm" />}{p.pick} ML</span></td>
-                  <td className="slt-mono">{p.odds ?? '—'}</td>
-                  <td className="slt-mono">{fmtPct(p.prob)}</td>
-                  <td className="slt-mono">{p.total != null ? Number(p.total).toFixed(1) : '—'}</td>
-                  <td className="slt-mono">{p.line ?? '—'}</td>
+            {/* One section per league (MLB, then LIDOM, LMP, LVBP, LBPRC), most
+                confident pick first within each; the heading names the league,
+                so the matchup drops its league prefix. */}
+            {sheetGroups.map(g => (
+              <tbody key={g.key} className="slt-board-group">
+                <tr className="slt-group-row">
+                  <td colSpan={sheetHasMlb ? 6 : 4}>
+                    <span className="slt-group-name">{g.label}</span>
+                    <span className="slt-faint"> · {g.rows.length} game{g.rows.length === 1 ? '' : 's'}</span>
+                  </td>
                 </tr>
-              ))}
-            </tbody>
+                {g.rows.map(p => (
+                  <tr key={p.id}>
+                    <td className="team slt-faint">{p.league ? p.short : p.matchup}</td>
+                    <td className="pick"><span className="slt-team-cell">{p.league ? <WinterLogo src={p.logo} code={p.pick} size="sm" /> : <TeamLogo teamId={p.pickTeamId} size="sm" />}{p.pick} ML</span></td>
+                    <td className="slt-mono">{p.odds ?? '—'}</td>
+                    <td className="slt-mono">{fmtPct(p.prob)}</td>
+                    {sheetHasMlb && (
+                      <>
+                        <td className="slt-mono">{p.total != null ? Number(p.total).toFixed(1) : '—'}</td>
+                        <td className="slt-mono">{p.line ?? '—'}</td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         )}
         {picks.length > 0 && pending > 0 && (

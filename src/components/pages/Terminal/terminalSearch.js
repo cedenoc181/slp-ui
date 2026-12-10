@@ -5,6 +5,7 @@ import { TEAMS, getTeamById } from '../../../data/constants/apiConstants';
 import { SHOW_ANALYTICS_LAB } from '../../../data/constants/featureFlags';
 import playerStatsService from '../../../data/services/playerStatsServices';
 import scheduleService from '../../../data/services/scheduleService';
+import { mlbPropsClosed, MLB_ONLY_PATHS } from '../predictions/PredictionsNav';
 import iconMlbSchedule from '../../../assets/icons/mlb-schedule.png';
 import iconMlbStandings from '../../../assets/icons/mlb-standings.png';
 import iconTeamAnalytics from '../../../assets/icons/team-analytics.png';
@@ -155,6 +156,8 @@ function localResults(trimmed, rawGames) {
  */
 export function useSiteSearch(query) {
   const trimmed = query.trim();
+  // Pitcher / Batter props are MLB only: left out during the MLB offseason.
+  const propsClosed = mlbPropsClosed();
   const [rawGames, setRawGames] = useState(null);
   const [players, setPlayers] = useState({ q: '', list: [] });
   const [searchingPlayers, setSearchingPlayers] = useState(false);
@@ -211,8 +214,10 @@ export function useSiteSearch(query) {
     // Players first, then matchups, then everything else — same order as before.
     const matchups = local.results.filter(r => r.type === 'matchup');
     const rest = local.results.filter(r => r.type !== 'matchup');
-    return [...playerResults, ...matchups, ...rest].slice(0, MAX_RESULTS);
-  }, [trimmed, players, local]);
+    const all = [...playerResults, ...matchups, ...rest];
+    const open = propsClosed ? all.filter(r => !MLB_ONLY_PATHS.some(path => (r.to || r.path || '').startsWith(path))) : all;
+    return open.slice(0, MAX_RESULTS);
+  }, [trimmed, players, local, propsClosed]);
 
   return { results, searchingPlayers };
 }
