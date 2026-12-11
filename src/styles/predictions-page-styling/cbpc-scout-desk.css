@@ -111,3 +111,10 @@
 /* Season record as social proof, at the top of the winter board. */
 .cbpc-proof { display: inline-flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; font-size: 0.72rem; color: rgba(255, 255, 255, 0.65); }
 .cbpc-proof strong { color: #fff; }
+
+/* Server release windows: admin preview badge */
+.cbpc-preview {
+  font-size: 0.66rem; font-weight: 800; letter-spacing: 0.03em; padding: 0.15rem 0.55rem; border-radius: 999px;
+  color: #c4b5fd; background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.4);
+}
+.cbpc-release-countdown { display: block; margin-top: 0.35rem; font-weight: 700; color: #fbbf24; font-variant-numeric: tabular-nums; }

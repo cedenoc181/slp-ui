@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { useWinterPredictionsState } from './useWinterPredictions';
+import { fmtReleaseTime, isUnreleased, ReleaseCountdown } from '../../../data/utils/releaseWindows';
 import fairOdds from '../../../data/utils/fairOdds';
 import { doubleheaderLabel, fmtTime as fmtWinterTime } from '../Winter/winterUi';
 import loadingPredictionsIcon from '../../../assets/icons/loading-predictions.png';
@@ -1144,16 +1145,23 @@ function WinterLogo({ team, className }) {
   return <img src={team.logo_url} alt={team.team_name} className={className} onError={() => setFailed(true)} />;
 }
 
+// A game the server hasn't released to this viewer: teams and time only.
+function releaseText(game) {
+  const at = fmtReleaseTime(game.releaseAt);
+  return at ? `Prediction releases at ${at}` : 'Prediction releases 2 hours before first pitch (start time TBD)';
+}
+
 function WinterPickCard({ game, isSelected, onSelect }) {
   const { isAdmin } = useAuth();
-  const side = winterPickSide(game);
+  const locked = isUnreleased(game);
+  const side = locked ? null : winterPickSide(game);
   const dh = doubleheaderLabel(game);
   const label = winterStatusLabel(game);
   const sideCell = (s) => {
     const t = game[s];
     // Admins: Kalshi's ask. Others: the model's fair odds on the picked side.
     const fair = !isAdmin && side === s ? fairOdds(game.pick?.win_prob) : null;
-    const price = isAdmin
+    const price = locked ? null : isAdmin
       ? (kalshiCents(t.kalshi) ?? (kalshiPlaceholder(t.kalshi) ? '—' : null))
       : fair != null ? (fair > 0 ? `+${fair}` : String(fair)) : null;
     const lean = side === s && <span className="gp-pick-badge">LEAN</span>;
@@ -1174,11 +1182,21 @@ function WinterPickCard({ game, isSelected, onSelect }) {
     );
   };
   return (
-    <button className={`gp-card ${isSelected ? 'selected' : ''}`} data-pick={side} onClick={onSelect} aria-pressed={isSelected}>
+    <button
+      className={`gp-card ${isSelected ? 'selected' : ''}${locked ? ' gp-card--locked' : ''}`}
+      data-pick={side}
+      onClick={locked ? undefined : onSelect}
+      aria-pressed={isSelected}
+      aria-disabled={locked || undefined}
+      title={locked ? releaseText(game) : undefined}
+    >
       <div className="gp-card-topbar">
         <span className="gp-card-time">
           {game.leagueShort} · {label}{dh && !label.startsWith('Game') ? ` · ${dh}` : ''}
         </span>
+        {game.isPreview && (
+          <span className="gp-card-preview" title={`Not public until ${fmtReleaseTime(game.releaseAt) || 'release'}`}>Preview</span>
+        )}
         <span className="gp-card-status-dot" />
       </div>
       <div className="gp-card-teams">
@@ -1192,7 +1210,14 @@ function WinterPickCard({ game, isSelected, onSelect }) {
         {sideCell('home')}
       </div>
       <div className="gp-card-footer">
-        <ConfidenceBar pct={winterProbPct(game)} />
+        {locked
+          ? (
+            <span className="gp-card-locked">
+              🔒 {releaseText(game)}
+              <ReleaseCountdown at={game.releaseAt} className="release-countdown gp-card-countdown" />
+            </span>
+          )
+          : <ConfidenceBar pct={winterProbPct(game)} />}
       </div>
     </button>
   );

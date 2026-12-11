@@ -23,6 +23,7 @@ import { CBPC_LEAGUES, CBPC_SLUGS, isNationsLeague, rememberWinterLeague, rememb
 import { PANELS, abbr, fmtOdds, useTerminalSlate } from './TerminalShell';
 import { byStart, doubleheaderLabel, fmtTime as fmtWinterTime } from '../Winter/winterUi';
 import useWinterPredictions from '../predictions/useWinterPredictions';
+import { fmtReleaseTime, isUnreleased, ReleaseCountdown, useReleaseRefetch } from '../../../data/utils/releaseWindows';
 import { TierTag } from '../../WinterUpsell';
 import '../../../styles/terminal-page-styling/terminal.css';
 
@@ -1402,16 +1403,26 @@ function LockedPicks({ blurred, text }) {
 
 function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
   const { isAdmin } = useAuth();
-  // { board, hiddenCount } once loaded; error is the load failure, if any.
+  // { board, hiddenCount, message, releaseAt, isPreview } once loaded; error is
+  // the load failure, if any. Release windows are the server's: before release
+  // the board is null and `message` says when; refetched once at releaseAt.
   const [state, setState] = useState(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    cbpcAdminService.getScoutDeskBoard(etToday())
-      .then(data => { if (alive) setState({ board: data?.board ?? null, hiddenCount: data?.hiddenCount ?? data?.board?.hiddenCount ?? null }); })
+    cbpcAdminService.getScoutDeskBoard(etToday(), reload > 0 ? { fresh: true } : undefined)
+      .then(data => { if (alive) setState({
+        board: data?.board ?? null,
+        hiddenCount: data?.hiddenCount ?? data?.board?.hiddenCount ?? null,
+        message: data?.board ? null : (data?.message ?? null),
+        releaseAt: data?.releaseAt ?? null,
+        isPreview: data?.isPreview === true,
+      }); })
       .catch(err => { if (alive) setState({ board: null, error: err?.status || 'error' }); });
     return () => { alive = false; };
-  }, []);
+  }, [reload]);
+  useReleaseRefetch(state?.message || state?.isPreview ? [state.releaseAt] : [], () => setReload(n => n + 1));
 
   const sorted = useMemo(() => {
     const picks = Array.isArray(state?.board?.picks) ? state.board.picks : [];
@@ -1426,17 +1437,28 @@ function WinterTopPickPanel({ flash, expanded, onExpand, onClose }) {
 
   const emptyText = state?.error
     ? 'Winter picks aren\'t available right now.'
+    : state?.message
+      ? state.message
     : !state?.board
       ? 'Today\'s winter board isn\'t built yet. It\'s ready about an hour before the first game.'
       : 'No winter plays cleared the bar today.';
   const lockedText = `${hidden} more winter ${hidden === 1 ? 'pick' : 'picks'} today with Premium`;
-  const sub = total ? `${Math.min(4, shown.length)} of ${total}` : null;
+  const sub = state?.isPreview
+    ? `Preview · public at ${fmtReleaseTime(state.releaseAt) || 'release'}`
+    : total ? `${Math.min(4, shown.length)} of ${total}` : null;
 
   return (
     <>
       <Panel id="props" title="Today's Top Pick" flash={flash} onExpand={onExpand} sub={sub}>
         {state === null && <Skeleton rows={3} />}
-        {state !== null && shown.length === 0 && <Empty>{emptyText}</Empty>}
+        {state !== null && shown.length === 0 && (
+          <Empty>
+            {emptyText}
+            {state?.message && state.releaseAt && (
+              <> <ReleaseCountdown at={state.releaseAt} prefix="Releases in " className="release-countdown slt-countdown" /></>
+            )}
+          </Empty>
+        )}
         {shown.slice(0, 4).map((p, i) => <WinterPickRow key={p.id ?? i} p={p} showMarket={isAdmin} />)}
         {hidden > 0 && <LockedPicks blurred={blurred} text={lockedText} />}
       </Panel>
@@ -1865,6 +1887,18 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
   }, [picks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Proj. total / Line are MLB-only; winter-only boards drop the two columns.
   const sheetHasMlb = picks.some(p => !p.league);
+  // Winter games the server hasn't released yet (no pick in the response):
+  // a footnote with the next release time the server gave.
+  const winterLocked = (winterGames || []).filter(isUnreleased);
+  const nextWinterAt = winterLocked.map(g => g.releaseAt).filter(Boolean).sort()[0];
+  const nextWinterRelease = fmtReleaseTime(nextWinterAt);
+  const winterLockedNote = winterLocked.length > 0 && (
+    <p className="slt-footnote">
+      {winterLocked.length} winter game{winterLocked.length === 1 ? '' : 's'} release later
+      {nextWinterRelease ? ` · next at ${nextWinterRelease}` : ''}
+      {nextWinterAt && <> (<ReleaseCountdown at={nextWinterAt} prefix="in " className="release-countdown" />)</>}.
+    </p>
+  );
   const emptyText = error ? 'Predictions unavailable right now.'
     : pending > 0 ? 'Predictions unlock about 2 hours before first pitch.'
     : 'No games with predictions today.';
@@ -1877,7 +1911,7 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
     <>
       <Panel id="predictions" title="Model Board" flash={flash} onExpand={onExpand} sub={isPremium ? 'premium' : 'winter free · MLB premium'}>
         {freeLoading && <Skeleton rows={4} />}
-        {freeEmpty && <Empty>No winter predictions yet today.</Empty>}
+        {freeEmpty && winterLocked.length === 0 && <Empty>No winter predictions yet today.</Empty>}
         {isPremium && rows === null && <Skeleton rows={4} />}
         {isPremium && rows !== null && picks.length === 0 && <Empty>{emptyText}</Empty>}
         {picks.slice(0, 6).map(p => (
@@ -1891,6 +1925,7 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
         {picks.length > 0 && pending > 0 && (
           <p className="slt-footnote">{pending} more game{pending === 1 ? '' : 's'} unlock about 2 hours before first pitch.</p>
         )}
+        {winterLockedNote}
       </Panel>
 
       <Sheet
@@ -1943,6 +1978,7 @@ function PredictionsPanel({ flash, expanded, onExpand, onClose }) {
         {picks.length > 0 && pending > 0 && (
           <p className="slt-footnote">{pending} more game{pending === 1 ? '' : 's'} unlock about 2 hours before first pitch.</p>
         )}
+        {winterLockedNote}
       </Sheet>
     </>
   );

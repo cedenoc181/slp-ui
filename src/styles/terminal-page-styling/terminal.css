@@ -1529,3 +1529,4 @@
 }
 .slt-table--board .slt-board-group:first-of-type .slt-group-row td { padding-top: 0.35rem; }
 .slt-table--board .slt-group-name { color: var(--slt-cyan); font-weight: 800; }
+.slt-countdown { color: #fbbf24; font-weight: 600; white-space: nowrap; }

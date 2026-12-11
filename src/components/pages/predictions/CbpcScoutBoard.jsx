@@ -5,6 +5,7 @@ import { toPct } from '../../../data/services/scoutDesk';
 import fairOdds from '../../../data/utils/fairOdds';
 import { useAuth } from '../../../context/AuthContext';
 import { UpdateDay, updatesAriaLabel, useWarRoomUpdates } from './WarRoomUpdates';
+import { fmtReleaseTime, ReleaseCountdown, useReleaseRefetch } from '../../../data/utils/releaseWindows';
 import TrackWinterBet from './TrackWinterBet';
 import { WinterUpsell, MarketNote } from '../../WinterUpsell';
 import { CHANGELOG_AREAS } from '../../../data/services/modelChangelogService';
@@ -454,11 +455,15 @@ export function CbpcBoard() {
   const date = etToday();
   const [state, setState] = useState({ data: null, error: null, busy: true });
   const [openPlay, setOpenPlay] = useState(null);
+  // Release windows are the server's (releaseAt / message / isPreview): the
+  // board is refetched once at release time and when the tab comes back; the
+  // client never reveals picks from its own clock.
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    setState(s => ({ ...s, busy: true, error: null }));
-    cbpcAdminService.getScoutDeskBoard(date)
+    if (reload === 0) setState(s => ({ ...s, busy: true, error: null }));
+    cbpcAdminService.getScoutDeskBoard(date, reload > 0 ? { fresh: true } : undefined)
       .then(data => { if (alive) setState({ data, error: null, busy: false }); })
       .catch(err => {
         if (!alive) return;
@@ -474,9 +479,11 @@ export function CbpcBoard() {
         setState({ data: null, error: err?.message || 'Failed to load the board.', busy: false });
       });
     return () => { alive = false; };
-  }, [date]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [date, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const closeDrawer = useCallback(() => setOpenPlay(null), []);
+  const held = !state.data?.board && !!state.data?.message; // built, not released to this viewer
+  useReleaseRefetch(held || state.data?.isPreview ? [state.data?.releaseAt] : [], () => setReload(n => n + 1));
 
   const { data, error, busy } = state;
   const board = data?.board ?? null;
@@ -492,6 +499,13 @@ export function CbpcBoard() {
         <div className="sd-error">⚠ {error}</div>
       ) : busy ? (
         <div className="sd-loading"><span className="pp-loading-spinner" /><span>Loading the CBPC board…</span></div>
+      ) : held ? (
+        // Before release: the server's banner text as-is (the record stays below).
+        <div className="sd-empty cbpc-release">
+          <span className="sd-empty-icon">🔒</span>
+          <p>{data.message}</p>
+          <ReleaseCountdown at={data.releaseAt} prefix="Picks release in " className="release-countdown cbpc-release-countdown" />
+        </div>
       ) : !board ? (
         <div className="sd-empty">
           <span className="sd-empty-icon">🗓️</span>
@@ -502,6 +516,11 @@ export function CbpcBoard() {
           <div className="sd-board-head cbpc-board-head">
             <span className="sd-board-title">Today's board</span>
             <StyleChip board={board} />
+            {data?.isPreview && (
+              <span className="cbpc-preview" title="Only admins can see this board until it's released">
+                Preview — not public until {fmtReleaseTime(data.releaseAt) || 'release'}
+              </span>
+            )}
             {record && (record.won || record.lost) ? (
               <span className="cbpc-proof">
                 <span>Season <strong>{record.won ?? 0}-{record.lost ?? 0}</strong></span>

@@ -1324,3 +1324,16 @@
     padding: 0.9rem 0.75rem;
   }
 }
+
+/* Winter games the server hasn't released yet, and admin previews */
+.gp-card.gp-card--locked { cursor: default; opacity: 0.85; }
+.gp-card.gp-card--locked:hover { transform: none; }
+.gp-card-locked { font-size: 0.72rem; font-weight: 600; color: rgba(255, 255, 255, 0.6); }
+.gp-card-preview {
+  margin-left: auto; margin-right: 0.4rem; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
+  color: #c4b5fd; background: rgba(167, 139, 250, 0.12); border: 1px solid rgba(167, 139, 250, 0.4); border-radius: 999px; padding: 0.05rem 0.45rem;
+}
+
+/* Live countdown to a winter release (cosmetic; the server decides) */
+.gp-card-locked { display: flex; flex-direction: column; gap: 0.15rem; }
+.gp-card-countdown { font-size: 0.68rem; font-weight: 700; color: #fbbf24; font-variant-numeric: tabular-nums; }
