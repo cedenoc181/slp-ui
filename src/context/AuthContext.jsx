@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import userAuthService, { setAccessToken, getAccessToken } from '../data/services/userAuthService';
+import { clearUserCaches } from '../data/services/userCache';
 import userProfileService from '../data/services/userProfileService';
 import { ADMIN_TOOL_USER_IDS } from '../data/constants/featureFlags';
 
@@ -114,13 +115,18 @@ export function AuthProvider({ children }) {
   }, [_fetchAndMergeProfile]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function _clearSession() {
+    // Nothing fetched for this account may show for the next one.
+    clearUserCaches();
     setAccessToken(null);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     setUser(null);
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
   }
 
+  // Sign-in (and session restore): start from empty per-account caches. Silent
+  // token refreshes for the same account don't come through here.
   async function _applyTokens(access_token, refresh_token, expires_in) {
+    clearUserCaches();
     setAccessToken(access_token);
     localStorage.setItem(REFRESH_TOKEN_KEY, refresh_token);
     setUser(buildUserFromJwt(decodeJwt(access_token)));

@@ -1,10 +1,14 @@
 import apiConfig, { IS_DEV } from '../config/apiConfig';
+import { registerUserCache, viewerKey } from './userCache';
 
 // In production: 5-minute TTL. In development: 30-minute TTL to survive hot reloads.
 const DEFAULT_CACHE_TTL = IS_DEV ? 30 * 60 * 1000 : 5 * 60 * 1000;
 
 // localStorage key for dev cache persistence across hot reloads / page refreshes
-const LS_KEY = 'sandlot_dev_cache_v1';
+const LS_KEY = 'sandlot_dev_cache_v2'; // v2: signed-in entries are keyed per account
+
+// Separates an endpoint from the account it was fetched for in cache keys.
+const USER_SEP = '#u:';
 
 // How long to wait before re-probing local server after a failure (ms)
 const LOCAL_RETRY_INTERVAL = 30_000;
@@ -17,6 +21,7 @@ class ApiService {
     this.defaultHeaders = apiConfig.headers;
     this._cache    = new Map(); // endpoint → { data, expiresAt }
     this._inflight = new Map(); // endpoint → Promise  (deduplication)
+    this._generation = 0;       // bumped when user entries are cleared
 
     // Local server availability state (dev only)
     // null = untested, true = reachable, false = down
@@ -24,6 +29,10 @@ class ApiService {
     this._localRetryAt   = 0;
 
     // Dev only: seed in-memory cache from localStorage so hot reloads skip the network
+    // Signed-in responses are cached per account and dropped on sign-in /
+    // sign-out (userCache.js); public responses stay shared.
+    registerUserCache(() => this.clearUserEntries());
+
     if (IS_DEV) {
       this._loadFromStorage();
       // Expose helpers in the browser console
@@ -172,46 +181,60 @@ class ApiService {
    */
   get(endpoint, options = {}) {
     const { ttl = DEFAULT_CACHE_TTL, signal, ...fetchOptions } = options;
+    // A request sent with a token is cached for that account only.
+    const authed = !!fetchOptions.headers?.Authorization;
+    const key = authed ? `${endpoint}${USER_SEP}${viewerKey()}` : endpoint;
 
     // 1. Serve from cache (skip when caller supplied an AbortSignal — fresh call)
     if (ttl > 0 && !signal) {
-      const cached = this._cache.get(endpoint);
+      const cached = this._cache.get(key);
       if (cached && Date.now() < cached.expiresAt) {
         return Promise.resolve(cached.data);
       }
     }
 
     // 2. Deduplicate: if the same endpoint is already in-flight, share that promise
-    if (!signal && this._inflight.has(endpoint)) {
-      return this._inflight.get(endpoint);
+    if (!signal && this._inflight.has(key)) {
+      return this._inflight.get(key);
     }
 
+    const generation = this._generation;
     const promise = this.request(endpoint, { ...fetchOptions, signal, method: 'GET' })
       .then(data => {
-        this._inflight.delete(endpoint);
-        if (ttl > 0) {
-          this._cache.set(endpoint, { data, expiresAt: Date.now() + ttl });
+        this._inflight.delete(key);
+        // Skip caching a response that was in flight across a sign-in / sign-out.
+        if (ttl > 0 && generation === this._generation) {
+          this._cache.set(key, { data, expiresAt: Date.now() + ttl });
           if (IS_DEV) this._saveToStorage();
         }
         return data;
       })
       .catch(err => {
-        this._inflight.delete(endpoint);
+        this._inflight.delete(key);
         throw err;
       });
 
     // Only track deduplication for requests without a caller-supplied signal
     // (signal'd requests are intentionally independent — e.g. per-game batter fetches)
     if (!signal) {
-      this._inflight.set(endpoint, promise);
+      this._inflight.set(key, promise);
     }
 
     return promise;
   }
 
-  /** Evict a cached entry by endpoint path (useful after mutations). */
+  /** Evict a cached entry by endpoint path (every account's copy). */
   invalidate(endpoint) {
     this._cache.delete(endpoint);
+    [...this._cache.keys()].filter(k => k.startsWith(`${endpoint}${USER_SEP}`)).forEach(k => this._cache.delete(k));
+    if (IS_DEV) this._saveToStorage();
+  }
+
+  /** Drop every signed-in response (and in-flight ones), keep public data. */
+  clearUserEntries() {
+    this._generation += 1;
+    [...this._cache.keys()].filter(k => k.includes(USER_SEP)).forEach(k => this._cache.delete(k));
+    [...this._inflight.keys()].filter(k => k.includes(USER_SEP)).forEach(k => this._inflight.delete(k));
     if (IS_DEV) this._saveToStorage();
   }
 

@@ -33,6 +33,7 @@
 
 import { API_BASE_URL } from '../config/apiConfig';
 import { getAccessToken } from './userAuthService';
+import { registerUserCache, viewerKey } from './userCache';
 
 const ENDPOINT = '/api/v1/users/me/watchlist';
 
@@ -135,11 +136,13 @@ function saveLocal(userId, { teamIds, players }) {
 
 // Raw GET, shared and kept ~60s (the server caches as long). Used to pick a
 // default team on the analytics pages; any write below clears it.
-let rawCache = null; // { at, promise }
+let rawCache = null; // { at, viewer, promise }
+registerUserCache(() => { rawCache = null; });
 function getRawCached() {
-  if (rawCache && Date.now() - rawCache.at < 60_000) return rawCache.promise;
+  const viewer = viewerKey();
+  if (rawCache && rawCache.viewer === viewer && Date.now() - rawCache.at < 60_000) return rawCache.promise;
   const promise = watchlistFetch('GET').catch(err => { rawCache = null; throw err; });
-  rawCache = { at: Date.now(), promise };
+  rawCache = { at: Date.now(), viewer, promise };
   return promise;
 }
 const invalidate = (result) => { rawCache = null; return result; };

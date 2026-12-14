@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/apiConfig';
 import { getAccessToken } from './userAuthService';
+import { registerUserCache, viewerKey } from './userCache';
 
 /*
   Winter-league (CBPC) moneyline model routes. Every call sends the user's
@@ -37,8 +38,13 @@ function qs(params) {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
+// Every response here depends on the viewer (admin previews, locked games,
+// tier), so entries are kept per account and dropped on sign-in / sign-out.
+registerUserCache(() => cache.clear());
+
 async function get(path, { fresh = false } = {}) {
-  const hit = cache.get(path);
+  const key = `${viewerKey()}|${path}`;
+  const hit = cache.get(key);
   if (!fresh && hit && Date.now() < hit.expiresAt) return hit.data;
   const token = getAccessToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -49,7 +55,7 @@ async function get(path, { fresh = false } = {}) {
     throw new AdminApiError(res.status, typeof body.detail === 'string' ? body.detail : `Request failed (${res.status})`);
   }
   const data = await res.json();
-  cache.set(path, { data, expiresAt: Date.now() + TTL });
+  cache.set(key, { data, expiresAt: Date.now() + TTL });
   return data;
 }
 

@@ -9,6 +9,7 @@
 
 import betLibraryService, { isWinterBet } from './betLibraryService';
 import cbpcService from './cbpcService';
+import { registerUserCache } from './userCache';
 import scheduleService from './scheduleService';
 import gamesService from './gamesService';
 import { gradeBet, gradePlayerProp, isGameFinal, isSettleDue } from './betGrader';
@@ -86,6 +87,7 @@ async function settleWinterBets(due) {
 // effect twice in development) share the pass in flight instead of each
 // PATCHing the same bets.
 let inflight = null;
+registerUserCache(() => { inflight = null; }); // a pass belongs to one account
 export function settlePendingBets() {
   if (!inflight) inflight = settleOnce().finally(() => { inflight = null; });
   return inflight;

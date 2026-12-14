@@ -1,5 +1,6 @@
 import { API_BASE_URL } from '../config/apiConfig';
 import { getAccessToken } from './userAuthService';
+import { registerUserCache, viewerKey } from './userCache';
 
 /*
   Prop trends (premium): a player's recent games against the current
@@ -24,7 +25,9 @@ export const TREND_STATS = {
 const ROUTE = { pitcher: 'pitcher-props', batter: 'batter-props' };
 
 const TTL = 5 * 60 * 1000; // the server caches 5 minutes too
-const cache = new Map();   // url → { data, expiresAt }
+const cache = new Map();   // viewer|url → { data, expiresAt }
+// Premium-gated per viewer: kept per account, dropped on sign-in / sign-out.
+registerUserCache(() => cache.clear());
 
 export class TrendsError extends Error {
   constructor(status, message) {
@@ -46,7 +49,8 @@ function qs(params) {
  */
 export async function getPropTrends(kind, playerId, { stat, line, season } = {}) {
   const path = `/api/v1/predictions/${ROUTE[kind]}/${encodeURIComponent(playerId)}/trends${qs({ stat, line, season })}`;
-  const hit = cache.get(path);
+  const key = `${viewerKey()}|${path}`;
+  const hit = cache.get(key);
   if (hit && Date.now() < hit.expiresAt) return hit.data;
   const token = getAccessToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -57,6 +61,6 @@ export async function getPropTrends(kind, playerId, { stat, line, season } = {})
     throw new TrendsError(res.status, typeof body.detail === 'string' ? body.detail : `Request failed (${res.status})`);
   }
   const data = await res.json();
-  cache.set(path, { data, expiresAt: Date.now() + TTL });
+  cache.set(key, { data, expiresAt: Date.now() + TTL });
   return data;
 }
